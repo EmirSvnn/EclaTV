@@ -6,6 +6,7 @@ cle-tmdb.txt
 *.apk
 !tv/EclaTV.apk
 build/
+/tv/lecteur/
 dist/
 __pycache__/
 .pytest_cache/

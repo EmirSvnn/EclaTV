@@ -10,7 +10,7 @@ const ICONES = {
   videos: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>', cherche: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>',
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
-const DEFAUTS = {langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
+const DEFAUTS = {langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
   saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
 const R = Object.assign({}, DEFAUTS, garde.lit("reglages", {}));
 if (!garde.lit("graphite", false)) { if (R.ambiance === "eclat") { R.ambiance = "graphite"; garde.ecrit("reglages", R); } garde.ecrit("graphite", true); }      // devient l'ambiance d'origine, une seule fois
@@ -185,9 +185,9 @@ function boite(l, h, x) {
 }
 /* lignes : [texte, action, valeur à droite] */
 function choix(nom, lignes, i, texte) {
-  const haut = texte ? Math.min(12, 2 + Math.ceil(texte.length / 58) * 1.9) : 0, n = Math.min(Math.floor((44 - haut) / 4.4), lignes.length), d = boite(48, 9 + haut + n * 4.4);
+  const haut = texte ? Math.min(16, 2 + texte.split("\n").reduce((n, x) => n + Math.max(1, Math.ceil(x.length / 58)), 0) * 1.9) : 0, n = Math.min(Math.floor((44 - haut) / 4.4), lignes.length), d = boite(48, 9 + haut + n * 4.4);
   d.b.appendChild(el("h2", "coupe", nom));
-  if (texte) { const p = place(el("div", "doux resume", texte), 2.2, 5.6, 43.4, haut - .8); p.style.position = "absolute"; d.b.appendChild(p); }
+  if (texte) { const p = place(el("div", "doux resume", texte), 2.2, 5.6, 43.4, haut - .8); p.style.position = "absolute"; if (texte.indexOf("\n") > 0) p.style.whiteSpace = "pre-line"; d.b.appendChild(p); }
   const z = new Liste({parent: d.b, x: 2.2, y: 6.2 + haut, l: 43.4, h: n * 4.4, cl: 43.4, ch: 4.4, espace: .4,
     dessine(c, o) { c.className += " texte"; c.appendChild(el("div", "coupe", o[0])); if (o[2]) c.appendChild(el("div", "valeur", o[2])); }, ok(o) { d.ferme(); o[1](); }});
   z.montre(lignes, i || 0);

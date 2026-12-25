@@ -38,7 +38,7 @@
 
 **Sur Windows.** Télécharge `EclaTV-Setup.exe` et ouvre-le. VLC est déjà dedans. L'installeur n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », clique sur *Informations complémentaires*, puis *Exécuter quand même*.
 
-**Sur la télé.** Il faut Android 5 ou plus récent.
+**Sur la télé.** Il faut Android 6 ou plus récent.
 1. Installe **Downloader** depuis le Play Store de la télé.
 2. Ouvre-le et tape ce code : **`1561433`**
 3. Accepte l'installation quand la télé le demande.
@@ -66,7 +66,7 @@ Aucune statistique n'est envoyée. Sur Windows, tes sources sont chiffrées. Une
 
 ## Merci à
 
-VLC, Qt et PySide6, Tesseract et Tesseract.js, openfootball, les polices Figtree et Bricolage Grotesque, et les bibliothèques QR de Nayuki et Kazuhiko Arase.
+VLC, Media3 (Apache 2.0), FFmpeg (LGPL 2.1), Qt et PySide6, Tesseract et Tesseract.js, openfootball, les polices Figtree et Bricolage Grotesque, et les bibliothèques QR de Nayuki et Kazuhiko Arase.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

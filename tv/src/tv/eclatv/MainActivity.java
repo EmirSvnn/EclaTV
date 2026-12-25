@@ -35,7 +35,9 @@ import java.util.Map;
 public class MainActivity extends Activity {
     static final String HOST = "eclatv.local";
     private WebView page;
-    private Player player;
+    private volatile Player player;
+    private MediaPlayer3 modern;
+    private OldPlayer ancient;
     private PhoneServer phone;
     private Guide guide;
     private Recorder recorder;
@@ -49,7 +51,8 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xff000000);
         SurfaceView video = new SurfaceView(this);
         root.addView(video, new FrameLayout.LayoutParams(-1, -1, 17));
-        player = new Player(this, video, root);
+        player = modern = new MediaPlayer3(this, video, root);
+        ancient = new OldPlayer(this, video, root);
         guide = new Guide(this);
         recorder = new Recorder(this);
         updater = new Updater(this);
@@ -63,6 +66,7 @@ public class MainActivity extends Activity {
             setContentView(text);
             return;
         }
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);      // essais seulement
         page.setBackgroundColor(0);
         page.setVerticalScrollBarEnabled(false);
         page.setHorizontalScrollBarEnabled(false);
@@ -183,7 +187,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        player.close();
+        modern.close();
+        ancient.close();
         recorder.close();
         updater.close();
         closePhone();
@@ -243,6 +248,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void arreter() { player.stop(); }
 
+        /** « media3 » ou « ancien » ; « own » : le son est toujours décodé par EclaTV. */
+        @JavascriptInterface
+        public void moteur(String kind, boolean own) {
+            Player wanted = "ancien".equals(kind) ? ancient : modern;
+            modern.ownSound(own);
+            if (wanted == player) return;
+            player.stop();
+            player.settle();
+            player = wanted;
+        }
+
+        /** Formats, décodeurs, images perdues : pour comprendre une vidéo qui se lit mal. */
+        @JavascriptInterface
+        public String faits() { return player.facts(); }
+
         /** Langues et format lus au début de la vidéo ; la réponse arrive par l'événement « format ». */
         @JavascriptInterface
         public void format(final int id, final String url, final String agent) {
@@ -294,6 +314,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean vlc(final String url, final String title, final double start) {
+            try {
+                getPackageManager().getPackageInfo("org.videolan.vlc", 0);
+            } catch (android.content.pm.PackageManager.NameNotFoundException absent) {
+                return false;
+            }
+            player.stop();                             // beaucoup d'abonnements n'acceptent qu'une connexion : VLC serait refusé
+            player.settle();
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(Uri.parse(url), "video/*");
             intent.setPackage("org.videolan.vlc");

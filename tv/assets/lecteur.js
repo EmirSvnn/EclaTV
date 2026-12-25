@@ -33,7 +33,7 @@ function lance(l) {
   document.body.classList.add("video"); $("lecteur").hidden = false;
   if (l.live) { l.programmes = []; programmes(l.t).then(p => { if (enLecture === l) { l.programmes = p.filter(x => x.a > Date.now() / 1000).slice(0, 3); dessineLecteur(); } }); }
   else sousGardes(l);
-  Natif.image(l.format); Natif.voix(R.voix);
+  Natif.moteur(R.lecteur === "ancien" ? "ancien" : "media3", R.sonDecode === "eclatv"); Natif.image(l.format); Natif.voix(R.voix);
   demarre();
 }
 function libere(l) { $("passe").hidden = true; if (l.garde) { Natif.finGarde(); l.garde = null; } $("soustitre").textContent = ""; }
@@ -236,7 +236,7 @@ function menuPlus() {
   const l = enLecture;
   choix(l.nom, [["Image", () => { const k = Object.keys(FORMATS); l.format = k[(k.indexOf(l.format) + 1) % k.length]; Natif.image(l.format); }, T(FORMATS[l.format])], ["Arrêt automatique", () => choix("Arrêt automatique", [0, 30, 60, 90, 120].map(m => [m ? T("Dans {0} minutes", m) : "Désactivé", () => { dormir = m ? Date.now() + m * 60000 : 0; }])), dormir ? heure(dormir / 1000) : ""],
     ["Voix claires", () => choix("Voix claires", VOIX.map(x => [x[1], () => { regleVoix(x[0]); if (enLecture === l) dessineLecteur(true); }]), R.voix), T(VOIX[R.voix][1])],
-    ["Voyant de connexion", () => { if ($("voyant").hidden) mesure(true); else $("voyant").hidden = true; }]].concat(l.live ? [["Programmes de la chaîne", () => carteChaine(l.t)]] : []).concat(l.video ? [] : [["Ouvrir dans VLC", versVLC]]).concat([["Arrêter la lecture", arrete]]));
+    ["Voyant de connexion", () => { if ($("voyant").hidden) mesure(true); else $("voyant").hidden = true; }]].concat(l.live ? [["Programmes de la chaîne", () => carteChaine(l.t)]] : []).concat([["Infos techniques", () => choix("Infos techniques", [["Fermer", () => {}]], 0, Natif.faits())]]).concat(l.video ? [] : [["Ouvrir dans VLC", versVLC]]).concat([["Arrêter la lecture", arrete]]));
 }
 const VOIX = [[0, "Désactivé"], [1, "Normal"], [2, "Fort"]];
 function regleVoix(n) { R.voix = n; garde.ecrit("reglages", R); Natif.voix(n); }
@@ -326,6 +326,8 @@ function evenementLecteur(nom, d) {
   const l = enLecture;
   if (!l) return;
   if (nom === "ouverture") { l.tour = d.tour; return; }
+  if (d.tour === l.tour && nom === "pistes") { l.pistes = d.pistes; return; }
+  if (d.tour === l.tour && (nom === "sansimage" || nom === "sansson")) { avis(T(nom === "sansimage" ? "Ta télé ne sait pas afficher cette image ({0}). Essaie une autre qualité, ou VLC." : "Aucun son lisible dans cette vidéo ({0}). Essaie une autre langue, ou VLC.", d.format)); return; }
   if (nom === "sansvoix") { regleVoix(0); return avis("Cette télé ne permet pas ce réglage du son."); }
   if (d.tour !== l.tour) return;                 // vient d'une vidéo déjà quittée
   if (nom === "lecture") {
