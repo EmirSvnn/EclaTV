@@ -35,7 +35,7 @@
 
 **Sur la télé.** Il faut Android 5 ou plus récent.
 1. Installe **Downloader** depuis le Play Store de la télé.
-2. Tape cette adresse : `github.com/EmirSvnn/EclaTV/releases/latest/download/EclaTV.apk`
+2. Ouvre-le et tape ce code : **`1561433`**
 3. Accepte l'installation quand la télé le demande.
 
 ## Les clés gratuites
