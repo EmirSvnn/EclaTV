@@ -15,6 +15,7 @@ const memo = {
   },
   async lit(k) { const b = await this.ouvre(); return b && new Promise(r => { const q = b.transaction("r").objectStore("r").get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); },
   async ecrit(k, v) { const b = await this.ouvre(); if (b) try { b.transaction("r", "readwrite").objectStore("r").put(v, k); } catch (e) { /* mémoire pleine */ } },
+  async oublie(debut) { const b = await this.ouvre(); if (b) b.transaction("r", "readwrite").objectStore("r").delete(IDBKeyRange.bound(debut, debut + "\uffff")); },
   async vide() { const b = await this.ouvre(); if (b) b.transaction("r", "readwrite").objectStore("r").clear(); },
   async garde(k, jours, demande) {
     const v = await this.lit(k);
@@ -39,7 +40,8 @@ const Fiches = {
       catch (e) { if (e.code === 401) throw new Error(T("TMDB refuse la clé.")); if (e.code === 404) return {}; throw e; }
     });
   },
-  async info(t, d) {
+  /* « leger » : au simple passage sur une affiche. OMDb limite ses demandes par jour, il attend l'ouverture de la fiche. */
+  async info(t, d, leger) {
     const quoi = t.genre === "film" ? "movie" : "tv";
     let id = t.tmdb || (d && d.tmdb) || 0;
     if (!id) {
@@ -53,15 +55,17 @@ const Fiches = {
       if (!mieux || !mieux[0]) return null;
       id = mieux[1].id;
     }
-    const x = await this.tmdb("/" + quoi + "/" + id, 14, {append_to_response: "credits,videos,external_ids", include_video_language: langueApp + ",en"});
+    const x = await this.tmdb("/" + quoi + "/" + id, 14, {append_to_response: "credits,videos,external_ids,images," + (t.genre === "film" ? "release_dates" : "content_ratings"), include_video_language: langueApp + ",en", include_image_language: langueApp + ",en"});
     if (!x.id) return null;
     const c = x.credits || {}, faits = (c.crew || []).filter(p => p.job === "Director").concat(x.created_by || []).slice(0, 3).map(p => p.name);
     const ba = ((x.videos || {}).results || []).filter(v => v.site === "YouTube" && v.type === "Trailer").sort((a, b) => (a.iso_639_1 !== langueApp) - (b.iso_639_1 !== langueApp))[0];
-    const i = {tmdb: id, imdb: x.imdb_id || (x.external_ids || {}).imdb_id || "", nom: x.title || x.name || "", an: +String(x.release_date || x.first_air_date || "").slice(0, 4) || 0,
+    const logos = ((x.images || {}).logos || []).filter(l => /\.png$/.test(l.file_path)), logo1 = logos.find(l => l.iso_639_1 === langueApp) || logos.find(l => l.iso_639_1 === "en");
+    const pays = {fr: "FR", en: "US", tr: "TR"}[langueApp], ages = ((x.release_dates || x.content_ratings || {}).results || []).find(r => r.iso_3166_1 === pays) || {}, age = ages.rating || ((ages.release_dates || []).find(r => r.certification) || {}).certification || "";
+    const i = {saga: (x.belongs_to_collection || {}).id || 0, affiches: ((x.images || {}).posters || []).sort((a, b) => (b.iso_639_1 === langueApp) - (a.iso_639_1 === langueApp)).slice(0, 24).map(p => IMG + "w342" + p.file_path), logo: logo1 ? IMG + "w500" + logo1.file_path : "", age: age === "U" || age === "TP" ? T("Tous publics") : /^\d+$/.test(age) ? "-" + age : age, tmdb: id, imdb: x.imdb_id || (x.external_ids || {}).imdb_id || "", nom: x.title || x.name || "", an: +String(x.release_date || x.first_air_date || "").slice(0, 4) || 0,
       resume: x.overview || "", genres: (x.genres || []).map(g => g.name).join(", "), minutes: x.runtime || 0, note: x.vote_average || 0, realisateur: faits.join(", "),
       image: x.poster_path ? IMG + "w342" + x.poster_path : "", fond: x.backdrop_path ? IMG + "w1280" + x.backdrop_path : "", ba: ba ? ba.key : "",
       acteurs: (c.cast || []).slice(0, 14).map(p => ({genre: "acteur", id: p.id, nom: p.name || "", role: p.character || "", image: p.profile_path ? IMG + "w185" + p.profile_path : ""}))};
-    if (i.imdb && cle("omdb")) try {
+    if (!leger && i.imdb && cle("omdb")) try {
       const o = await memo.garde("omdb " + i.imdb, 7, async () => JSON.parse(await demande("https://www.omdbapi.com/?" + params({i: i.imdb, apikey: cle("omdb")}))));
       if (o.imdbRating && o.imdbRating !== "N/A") i.notes = {imdb: o.imdbRating, votes: o.imdbVotes};
       const rt = (o.Ratings || []).find(n => n.Source === "Rotten Tomatoes"); if (rt) i.rt = rt.Value;
@@ -97,13 +101,20 @@ function proche(a, b) {                       // ressemblance de deux titres, pa
 /* Retrouve dans l'abonnement un titre cité par TMDB. */
 const DE_CHEZ_MOI = {fr: /^\W*(?:FR|VF|VFF)\b|\b(?:VF|VFF|TRUEFRENCH|FRENCH|france|francais)\b/i, en: /^\W*(?:EN|ENG|UK|US)\b|\bENGLISH\b/i, tr: /^\W*(?:TR|TUR)\b|\b(?:TURK|TÜRK|TURKCE|TÜRKÇE|DUBLAJ)\b/i};
 class Biblio {
-  constructor(titres, groupes) {
+  constructor(titres, groupes, plusTard) {
     this.titres = titres; this.tops = new Map(); this.ids = new Map(); this.noms = new Map(); this.groupes = groupes || {};
-    titres.forEach(t => {
-      if (t.tmdb) this.ajoute(this.ids, t.tmdb, t);
-      t.cle = t.cle || sansAccent(t.nom).replace(/[^a-z0-9]+/g, " ").trim();
-      if (t.cle) this.ajoute(this.noms, t.cle, t);
-    });
+    if (!plusTard) titres.forEach(t => this.range(t));
+  }
+  range(t) {
+    if (t.tmdb) this.ajoute(this.ids, t.tmdb, t);
+    t.cle = t.cle || cleNom(t.nom);
+    if (t.cle) this.ajoute(this.noms, t.cle, t);
+  }
+  /* Par petits lots : la télécommande répond pendant qu'on range 130 000 films. */
+  static async fait(titres, groupes) {
+    const b = new Biblio(titres, groupes, true);
+    for (let i = 0; i < titres.length;) { const fin = performance.now() + 10; while (i < titres.length && performance.now() < fin) for (let k = 0; k < 200 && i < titres.length; k++) b.range(titres[i++]); if (i < titres.length) await new Promise(r => setTimeout(r)); }
+    return b;
   }
   ajoute(m, k, t) { const l = m.get(k); if (l) l.push(t); else m.set(k, [t]); }
   choisit(l) { const m = t => (t.image ? 0 : 2) + (DE_CHEZ_MOI[langueApp].test(t.brut || t.nom) || DE_CHEZ_MOI[langueApp].test(this.groupes[t.groupe] || "") ? 0 : 1); return l.slice().sort((a, b) => m(a) - m(b))[0]; }
@@ -338,4 +349,101 @@ class Stalker {
     const r = await this.api({type: "itv", action: "get_short_epg", ch_id: c.id, size: 6});
     return (Array.isArray(r) ? r : []).map(p => ({de: nombre(p.start_timestamp), a: nombre(p.stop_timestamp), nom: p.name || "", resume: p.descr || ""})).filter(p => p.a > Date.now() / 1000);
   }
+}
+
+/* --- Jellyfin : les vidéos rangées par l'utilisateur sur son propre PC --- */
+class Jellyfin {
+  constructor(s) { this.s = s; this.lots = {}; this.jeton = ""; this.membre = ""; }
+  /* « 192.168.1.20 » → « http://192.168.1.20:8096 » */
+  static adresse(t) {
+    let u = String(t || "").trim().split("#")[0].replace(/\/+$/, "").replace(/\/web(\/.*)?$/, "");
+    if (!u) throw new Error(T("L'adresse du serveur manque."));
+    if (!/^https?:\/\//i.test(u)) u = "http://" + u;
+    let p; try { p = new URL(u); } catch (e) { throw new Error(T("L'adresse du serveur est mal écrite.")); }
+    const chemin = p.pathname.replace(/\/+$/, "");
+    return p.protocol + "//" + p.hostname + (p.port ? ":" + p.port : p.protocol === "http:" && !chemin && !/^http:\/\/[^/]+:80$/i.test(u) ? ":8096" : "") + chemin;
+  }
+  async brut(chemin, q, corps) {
+    const h = {Authorization: "MediaBrowser Client=\"EclaTV\", Device=\"TV\", DeviceId=\"eclatv-" + this.s.appareil + "\", Version=\"" + Natif.version() + "\"" + (this.jeton ? ", Token=\"" + this.jeton + "\"" : ""), Accept: "application/json"};
+    if (corps) h["Content-Type"] = "application/json";
+    const t = await demande(this.s.url + chemin + (q ? "?" + params(q) : ""), h, corps ? JSON.stringify(corps) : "");
+    try { return JSON.parse(t); } catch (e) { throw new Error(T("Ce serveur ne répond pas comme un serveur Jellyfin.")); }
+  }
+  async entre() {
+    if (this.jeton) return;
+    return this.enCours = this.enCours || (async () => {
+      try {
+        const r = await this.brut("/Users/AuthenticateByName", null, {Username: this.s.identifiant, Pw: this.s.secret || ""});
+        if (!r || !r.AccessToken || !r.User) throw new Error(T("Ce serveur ne répond pas comme un serveur Jellyfin."));
+        this.jeton = r.AccessToken; this.membre = r.User.Id;
+      } catch (e) {
+        if (e.code === 400 || e.code === 401 || e.code === 403) throw new Error(T("Jellyfin refuse cet identifiant ou ce mot de passe."));
+        if (e.code === 404 || e.code === 405) throw new Error(T("Ce serveur ne répond pas comme un serveur Jellyfin."));
+        throw e;
+      } finally { this.enCours = null; }
+    })();
+  }
+  async api(chemin, q) {
+    await this.entre();
+    const avant = this.jeton, va1 = () => this.brut(chemin, Object.assign({userId: this.membre}, q));
+    try { return await va1(); }
+    catch (e) { if (e.code !== 401) throw e; }
+    if (this.jeton === avant) this.jeton = "";      // l'accès a été retiré dans Jellyfin : une nouvelle connexion, une seule fois
+    await this.entre();
+    return va1();
+  }
+  async ouvre() {
+    this.s.url = Jellyfin.adresse(this.s.url);
+    this.s.appareil = this.s.appareil || Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    this.jeton = "";
+    const l = await this.rayons1();
+    let n = 0; for (const b of l) n += (await this.api("/Items", {parentId: b.id, recursive: true, includeItemTypes: "Movie,Video,MusicVideo,Series", limit: 1, enableTotalRecordCount: true})).TotalRecordCount || 0;
+    if (!n) throw new Error(T("Jellyfin répond, mais il ne contient encore aucune vidéo. Ajoute une médiathèque dans Jellyfin, puis recommence."));
+  }
+  async rayons1() {
+    if (!this.salles) this.salles = ((await this.api("/UserViews")).Items || []).filter(x => x && x.Id && ["boxsets", "playlists", "music", "livetv", "books", "photos"].indexOf(String(x.CollectionType || "").toLowerCase()) < 0).map(x => ({id: x.Id, nom: x.Name || "Jellyfin"}));
+    return this.salles;
+  }
+  async groupes(genre) { if (genre === "tv") return []; const l = await this.contenu(genre, null), g = new Set(l.map(t => t.groupe)); return (await this.rayons1()).filter(x => g.has(x.id)); }
+  image(x, sorte, l) { const m = sorte === "Backdrop" ? (x.BackdropImageTags || [])[0] : (x.ImageTags || {})[sorte]; return m ? this.s.url + "/Items/" + x.Id + "/Images/" + sorte + "?maxWidth=" + l + "&quality=90&tag=" + encodeURIComponent(m) : ""; }
+  lien(x) { return "jellyfin:" + x.Id + "." + (String(x.Container || "").split(",")[0].replace(/\W/g, "").toLowerCase() || "mkv"); }
+  contenu(genre, groupe) {
+    if (groupe !== null) return this.contenu(genre, null).then(l => l.filter(t => t.groupe === groupe));
+    return this.lots[genre] = this.lots[genre] || this.tout(genre).catch(e => { delete this.lots[genre]; throw e; });
+  }
+  async tout(genre) {
+    if (genre === "tv") return [];
+    const l = [], vus = new Set();
+    for (const b of await this.rayons1()) for (let de = 0; ; de += 500) {
+      const r = await this.api("/Items", {parentId: b.id, recursive: true, includeItemTypes: genre === "film" ? "Movie,Video,MusicVideo" : "Series", startIndex: de, limit: 500, fields: "ProviderIds,DateCreated,Width,Height", sortBy: "SortName", enableTotalRecordCount: true}), lot = (r.Items || []).filter(x => x && x.Id);
+      lot.forEach(x => {
+        if (vus.has(x.Id)) return; vus.add(x.Id);      // un même film peut être dans deux médiathèques
+        const t = titreNet(x.Name || T("Sans titre")), k4 = x.Width > 3000 || x.Height > 1600;
+        l.push({genre, id: x.Id, brut: (x.Name || "") + (k4 ? " 4K" : ""), nom: t.nom, cle: cleNom(t.nom), an: nombre(x.ProductionYear) || t.an, note: Math.min(10, nombre(x.CommunityRating)), groupe: b.id, tmdb: nombre((x.ProviderIds || {}).Tmdb),
+          image: this.image(x, "Primary", 342), date: Date.parse(x.DateCreated || "") / 1000 || 0, urls: genre === "film" ? [this.lien(x)] : []});
+      });
+      if (!lot.length || de + 500 >= (r.TotalRecordCount || 0)) break;
+    }
+    return l;
+  }
+  async details(t) {
+    const x = await this.api("/Items/" + t.id), noms = q => (x.People || []).filter(p => p.Type === q).map(p => p.Name).join(", ");
+    const d = {resume: x.Overview || "", acteurs: noms("Actor"), realisateur: noms("Director"), genres: (x.Genres || []).join(", "), fond: this.image(x, "Backdrop", 1280), image: this.image(x, "Primary", 500), duree: nombre(x.RunTimeTicks) / 1e7, note: 0, tmdb: nombre((x.ProviderIds || {}).Tmdb), ba: "", episodes: []};
+    if (t.genre === "serie") {
+      const r = await this.api("/Shows/" + t.id + "/Episodes", {fields: "Overview"});
+      (r.Items || []).filter(e => e && e.Id && e.LocationType !== "Virtual").forEach((e, i) => d.episodes.push({genre: "episode", id: e.Id, saison: nombre(e.ParentIndexNumber), numero: nombre(e.IndexNumber) || i + 1, nom: e.Name || "", resume: e.Overview || "", duree: nombre(e.RunTimeTicks) / 1e7, urls: [this.lien(e)]}));
+      d.episodes.sort((a, b) => (a.saison || 999) - (b.saison || 999) || a.numero - b.numero);
+    }
+    return d;
+  }
+  /* « static » : le fichier part tel quel, sans conversion ni perte. */
+  async resout(url) {
+    if (url.indexOf("jellyfin:") !== 0) return url;
+    await this.entre();
+    const m = url.slice(9).split(".");
+    return this.s.url + "/Videos/" + m[0] + "/stream." + (m[1] || "mkv") + "?" + params({static: true, ApiKey: this.jeton});
+  }
+  adressesGuide() { return []; }
+  replay() { return null; }
+  async guide() { return []; }
 }

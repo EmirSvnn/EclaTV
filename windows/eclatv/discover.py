@@ -48,6 +48,8 @@ class Rows:
     fresh: list = field(default_factory=list)
     genres: dict = field(default_factory=dict)        # numéro du genre → titres
     online: bool = False                              # avec TMDB
+    daily: list = field(default_factory=list)         # thèmes du jour : (numéro, nom, titres)
+    sagas: list | None = None                         # (numéro, nom, titres, affiche) ; None : pas encore cherchées
 
 
 def same(name: str) -> str:
@@ -56,20 +58,40 @@ def same(name: str) -> str:
     return " ".join(re.findall(r"\w+", folded)) or folded
 
 
+class _Names(dict):
+    """Nom simplifié et année de chaque titre, calculés seulement quand on les demande."""
+
+    def __init__(self, titles):
+        super().__init__()
+        self.titles = {t.id: t for t in titles}
+
+    def __missing__(self, number):
+        title = self.titles[number]
+        name, year = clean(title.name)
+        self[number] = found = same(name), title.year or year
+        return found
+
+
 class Library:
     """Retrouve dans l'abonnement un titre cité par TMDB, et ne montre qu'une version de chaque film."""
 
     def __init__(self, titles: list[Title]):
-        self.titles, self.by_id, self.by_name, self.names = titles, {}, {}, {}
+        self.titles, self.by_id, self.by_name, self.names = titles, {}, {}, _Names(titles)
         self.tops: dict[str, str] = {}
+        self.whole = False
         for title in titles:
-            name, year = clean(title.name)
-            name, year = same(name), title.year or year
-            self.names[title.id] = name, year
-            if title.tmdb:
+            if title.tmdb:              # son numéro suffit à le reconnaître
                 self.by_id.setdefault(title.tmdb, []).append(title)
-            if name:
+            elif name := self.names[title.id][0]:
                 self.by_name.setdefault(name, []).append(title)
+
+    def _name_all(self):
+        """Pour les versions d'un titre sans numéro, il faut aussi le nom de tous les autres."""
+        if not self.whole:
+            self.whole = True
+            for title in self.titles:
+                if title.tmdb and (name := self.names[title.id][0]):
+                    self.by_name.setdefault(name, []).append(title)
 
     def _choose(self, found):
         return min(found, key=lambda t: (not t.poster, not OWN[i18n.language].search(f"{t.name} {t.group}"))) if found else None
@@ -91,7 +113,9 @@ class Library:
 
     def versions(self, title: Title) -> list[Title]:
         """Toutes les versions de ce titre : la langue choisie d'abord, puis la meilleure image."""
-        name, year = self.names.get(title.id) or (same(clean(title.name)[0]), title.year)
+        name, year = self.names[title.id] if title.id in self.names.titles else (same(clean(title.name)[0]), title.year)
+        if not title.tmdb:
+            self._name_all()
         close = lambda t: not year or not self.names[t.id][1] or abs(self.names[t.id][1] - year) <= 1
         found = {t.id: t for t in self.by_id.get(title.tmdb, []) if title.tmdb}
         labels = dict.fromkeys([name, *(self.names[i][0] for i in found)])       # la source ne donne pas le numéro TMDB partout
@@ -135,6 +159,14 @@ class Library:
         return self.once(found)
 
 
+def likely(titles: list[Title], wanted: list[dict]) -> list[Title]:
+    """Quand la source donne les numéros TMDB, inutile de ranger 130 000 titres pour en trouver dix."""
+    if sum(1 for t in titles[:2000] if t.tmdb) < min(len(titles), 2000) * .6:
+        return titles
+    numbers = {r.get("id") for r in wanted}
+    return [t for t in titles if t.tmdb in numbers]
+
+
 def local(library: Library, kind: str) -> Rows:
     """Avec les seules données de l'abonnement."""
     rows, titles, now = Rows(), library.titles, time.localtime().tm_year
@@ -143,7 +175,7 @@ def local(library: Library, kind: str) -> Rows:
     rows.best = library.once(rated)
     newest = sorted(titles, key=lambda t: -t.added)
     rows.fresh = library.once(t for t in newest if t.added)
-    rows.year = library.once(t for t in newest if library.names[t.id][1] == now)
+    rows.year = library.once(t for t in newest if (t.year or str(now) in t.name and library.names[t.id][1]) == now)
     groups: dict[str, list] = {}
     for title in newest:
         groups.setdefault(title.group, []).append(title)

@@ -34,6 +34,10 @@ class Info:
     poster: str = ""
     trailer: str = ""
     backdrop: str = ""        # grande image de fond
+    logo: str = ""            # titre dessiné, sur fond transparent
+    posters: list = field(default_factory=list)   # autres affiches possibles
+    saga: int = 0             # numéro de la saga chez TMDB
+    age: str = ""             # âge conseillé, dans le pays de la langue choisie
     minutes: int = 0
     tmdb_note: float = 0.0
     imdb_note: str = ""
@@ -41,6 +45,15 @@ class Info:
     tomatoes: str = ""
     cast: list = field(default_factory=list)      # (nom, rôle, photo, numéro TMDB)
     problems: list = field(default_factory=list)  # messages à montrer
+
+
+def _age(data: dict) -> str:
+    """« 12 » → « -12 », « U » → « Tous publics »"""
+    country = {"fr": "FR", "en": "US", "tr": "TR"}.get(i18n.language)
+    rows = (data.get("release_dates") or data.get("content_ratings") or {}).get("results") or []
+    row = next((r for r in rows if r.get("iso_3166_1") == country), {})
+    age = str(row.get("rating") or next((d["certification"] for d in row.get("release_dates") or [] if d.get("certification")), ""))
+    return tr("Tous publics") if age in ("U", "TP") else f"-{age}" if age.isdigit() else age
 
 
 @dataclass(slots=True)
@@ -147,8 +160,8 @@ class Meta:
                 if not best or not score(best, name, year):
                     return info
                 tmdb = int(best["id"])
-            data = self._tmdb(f"/{what}/{tmdb}", tmdb_key, append_to_response="credits,videos,external_ids",
-                              include_video_language=f"{i18n.language},en")
+            data = self._tmdb(f"/{what}/{tmdb}", tmdb_key, append_to_response="credits,videos,external_ids,images," + ("release_dates" if kind == "film" else "content_ratings"),
+                              include_video_language=f"{i18n.language},en", include_image_language=f"{i18n.language},en")
         except sources.SourceError as error:
             info.problems.append(str(error))
             return info
@@ -168,6 +181,14 @@ class Meta:
             info.poster = f"{IMAGES}/w500{data['poster_path']}"
         if data.get("backdrop_path"):
             info.backdrop = f"{IMAGES}/w1280{data['backdrop_path']}"
+        logos = [l for l in (data.get("images") or {}).get("logos") or [] if str(l.get("file_path")).endswith(".png")]
+        logo = next((l for code in (i18n.language, "en") for l in logos if l.get("iso_639_1") == code), None)
+        info.logo = f"{IMAGES}/w500{logo['file_path']}" if logo else ""
+        info.age = _age(data)
+        posters = [p for p in (data.get("images") or {}).get("posters") or [] if p.get("file_path")]
+        posters.sort(key=lambda p: p.get("iso_639_1") != i18n.language)
+        info.posters = [f"{IMAGES}/w342{p['file_path']}" for p in posters[:30]]
+        info.saga = int((data.get("belongs_to_collection") or {}).get("id") or 0)
         makers = [c.get("name") for c in credits.get("crew") or [] if c.get("job") == "Director"] \
             or [c.get("name") for c in data.get("created_by") or []]
         info.director = ", ".join(m for m in makers[:3] if m)

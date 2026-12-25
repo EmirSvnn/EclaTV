@@ -95,11 +95,11 @@ QToolButton#flat:hover {{ background: rgba(255,255,255,24); }}
 QToolButton#flat:focus {{ border-color: {MINT}; }}
 QToolButton#bigplay {{ background: {MINT}; border-radius: 23px; padding: 0; }}
 QToolButton#bigplay:hover {{ background: {TEXT}; }}
-QToolButton#rail {{ background: transparent; color: {SOFT}; font-size: 12px; padding: 9px 2px 7px 2px;
-  border-radius: 14px; }}
-QToolButton#rail:hover {{ background: rgba(255,255,255,16); color: {TEXT}; }}
-QToolButton#rail:checked {{ background: rgba(255,255,255,24); color: {MINT}; }}
-QToolButton#rail:focus {{ border-color: {MINT}; }}
+#pill {{ background: rgba(255,255,255,20); border: 1px solid rgba(255,255,255,30); border-radius: 24px; }}
+QToolButton#tab {{ background: transparent; color: {TEXT}; padding: 7px 17px; border-radius: 18px; font-size: 15px; font-weight: 600; }}
+QToolButton#tab:hover {{ background: rgba(255,255,255,26); }}
+QToolButton#tab:checked {{ background: rgba(255,255,255,46); }}
+QToolButton#tab:focus {{ border-color: {MINT}; }}
 QToolButton::menu-indicator {{ image: none; }}
 QMenu {{ background: {RAISED}; border: 1px solid {LINE}; padding: 6px; }}
 QMenu::item {{ padding: 9px 26px; border-radius: 8px; }}

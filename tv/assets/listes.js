@@ -27,7 +27,9 @@ class Liste {
     this.haut = 0;
     this.cases.forEach(c => c.remove());
     this.cases.clear();
+    this.bande.style.transition = "none";      // se place d'un coup ; seuls les déplacements glissent
     this.suit();
+    requestAnimationFrame(() => { this.bande.style.transition = ""; });
   }
   get objet() { return this.objets[this.i]; }
   redessine() { const i = this.i, h = this.haut; this.cases.forEach(c => c.remove()); this.cases.clear(); this.i = i; this.haut = h; this.suit(); }

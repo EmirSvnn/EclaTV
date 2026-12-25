@@ -148,8 +148,9 @@ def test_subtitles(tmp_path, monkeypatch):
 
 def test_phone():
     from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
     from eclatv.phone import Post
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QCoreApplication.instance() or QApplication([])
     post, got = Post(host="127.0.0.1"), []
     post.received.connect(got.append)
     base = f"http://127.0.0.1:{post.server.server_port}/"

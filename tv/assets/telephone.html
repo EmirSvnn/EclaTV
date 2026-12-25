@@ -1,8 +1,9 @@
 <h1>Ajouter une source</h1><p>Ce que tu tapes ici part directement vers ta télé, sans passer par Internet.</p>
-<div id="remplir"></div><form method="post"><label>Type<select name="genre" id="k"><option value="xtream">Codes Xtream</option><option value="m3u">Liste M3U</option><option value="stalker">Portail Stalker</option><option value="cles">Mes clés (TMDB, OMDb…)</option></select></label>
+<div id="remplir"></div><form method="post"><label>Type<select name="genre" id="k"><option value="xtream">Codes Xtream</option><option value="m3u">Liste M3U</option><option value="stalker">Portail Stalker</option><option value="jellyfin">Jellyfin</option><option value="cles">Mes clés (TMDB, OMDb…)</option></select></label>
 <fieldset id="xtream"><label>Serveur<input name="serveur" placeholder="http://…"></label><label>Identifiant<input name="identifiant"></label><label>Mot de passe<input name="secret"></label></fieldset>
 <fieldset id="m3u" hidden><label>Lien M3U<input name="lien" placeholder="https://…"></label></fieldset>
 <fieldset id="stalker" hidden><label>Adresse du portail<input name="portail" placeholder="http://…/c/"></label><label>Adresse MAC<input name="mac" placeholder="00:1A:79:…"></label></fieldset>
+<fieldset id="jellyfin" hidden><label>Adresse de Jellyfin<input name="jserveur" placeholder="http://192.168.1.20:8096"></label><label>Identifiant<input name="jidentifiant"></label><label>Mot de passe<input name="jsecret"></label></fieldset>
 <fieldset id="cles" hidden><label>TMDB<input name="tmdb"></label><label>OMDb<input name="omdb"></label><label>football-data.org<input name="football"></label><label>OpenSubtitles<input name="subtitles"></label></fieldset>
 <label id="n">Nom (facultatif)<input name="nom"></label><button>Envoyer à la télé</button></form>
 <script>document.querySelectorAll("input").forEach(function(i){i.autocapitalize="off";i.autocomplete="off";i.spellcheck=false;i.setAttribute("autocorrect","off")});k.onchange=function(){document.querySelectorAll("fieldset").forEach(function(f){f.hidden=f.id!=k.value});n.hidden=k.value=="cles"}</script>

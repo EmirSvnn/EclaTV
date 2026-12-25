@@ -17,7 +17,7 @@ from eclatv import APP_NAME, i18n, qrcodegen
 from eclatv.i18n import tr
 
 MOST = 16 * 1024
-FIELDS = ("kind", "name", "server", "user", "password", "link", "portal", "mac")
+FIELDS = ("kind", "name", "server", "user", "password", "link", "portal", "mac", "jserver", "juser", "jpassword")
 STYLE = """*{box-sizing:border-box}body{margin:0;background:#0f0d14;color:#f4f1f8;font:17px system-ui,sans-serif;padding:26px 20px}
 main{max-width:460px;margin:auto}h1{font-size:24px;margin:0 0 6px}p{color:#aaa3b8;margin:0 0 22px;line-height:1.45}
 label{display:block;margin:0 0 16px}input,select,button{display:block;width:100%;font:inherit;border-radius:12px;padding:14px;margin-top:6px}
@@ -52,10 +52,11 @@ def form(code: str) -> bytes:
         'autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>')
     return page(f"""<h1>{html.escape(tr("Ajouter une source"))}</h1><p>{html.escape(tr("Ce que tu tapes ici part directement vers ton PC, sans passer par Internet."))}</p>
 <div id="remplir"></div><form method="post"><label>{html.escape(tr("Type de source"))}<select name="kind" id="k"><option value="xtream">{html.escape(tr("Codes Xtream"))}</option>
-<option value="m3u">{html.escape(tr("Liste M3U"))}</option><option value="stalker">{html.escape(tr("Portail Stalker"))}</option></select></label>
+<option value="m3u">{html.escape(tr("Liste M3U"))}</option><option value="stalker">{html.escape(tr("Portail Stalker"))}</option><option value="jellyfin">Jellyfin</option></select></label>
 <fieldset id="xtream">{box(tr("Serveur"), "server", "text", "http://…")}{box(tr("Identifiant"), "user")}{box(tr("Mot de passe"), "password")}</fieldset>
 <fieldset id="m3u" hidden>{box(tr("Lien M3U"), "link", "text", "https://…")}</fieldset>
 <fieldset id="stalker" hidden>{box(tr("Adresse du portail"), "portal", "text", "http://…/c/")}{box(tr("Adresse MAC"), "mac", "text", "00:1A:79:…")}</fieldset>
+<fieldset id="jellyfin" hidden>{box(tr("Adresse de Jellyfin"), "jserver", "text", "http://192.168.1.20:8096")}{box(tr("Identifiant"), "juser")}{box(tr("Mot de passe"), "jpassword")}</fieldset>
 {box(tr("Nom (facultatif)"), "name")}<button>{html.escape(tr("Envoyer au PC"))}</button></form>
 <script>k.onchange=()=>{{for(const f of document.querySelectorAll("fieldset"))f.hidden=f.id!=k.value}}</script>
 <script src="/{code}/remplir.js"></script><script>Remplir.branche({{kind:"kind",server:"server",user:"user",password:"password",link:"link",portal:"portal",mac:"mac"}})</script>""")
@@ -111,7 +112,7 @@ class Post(QObject):
                     return self._reply(page(tr("Envoi refusé")), 413)
                 given = parse_qs(self.rfile.read(int(size)).decode("utf-8", "replace"))
                 values = {n: given.get(n, [""])[0].strip() for n in FIELDS}
-                if values["kind"] not in ("xtream", "m3u", "stalker"):
+                if values["kind"] not in ("xtream", "m3u", "stalker", "jellyfin"):
                     return self._reply(page(tr("Envoi refusé")), 400)
                 post.done = True
                 self._reply(page(f"<h1>{html.escape(tr('C’est envoyé'))}</h1><p>{html.escape(tr('La suite se passe sur ton PC. Tu peux fermer cette page.'))}</p>"))

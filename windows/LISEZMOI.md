@@ -1,4 +1,4 @@
-# EclaTV 1.5 (anciennement Mirador)
+# EclaTV 1.7 (anciennement Mirador)
 
 Lecteur de chaînes, films et séries pour Windows. EclaTV ne fournit aucune chaîne : ajoute tes propres sources.
 
@@ -10,6 +10,23 @@ Pour avoir une icône EclaTV sur ton Bureau, lance ensuite **Mettre sur le Burea
 
 Il faut Python 3.10 ou plus récent et VLC, tous deux en 64 bits.
 Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte affiché.
+
+## Nouveautés de la 1.7
+
+- **Top 10, thèmes et sagas**, avec seulement ce que contient ta source.
+- **Jellyfin.** Tes propres films et séries, rangés sur ton PC, apparaissent comme une source. Onglet Jellyfin de
+  « Ajouter une source » : le serveur est cherché tout seul. Lecture directe, sans conversion.
+- **« Passer l'intro » apprend.** Corrige le saut une fois : c'est retenu pour toute la série.
+- **Alerte de match**, dix minutes avant, pour les équipes suivies (Réglages › Sport).
+- **Réglages › Sources** : la fiche de ton abonnement.
+- **Choisir l'affiche** d'un film ou d'une série, et logos de secours pour les chaînes.
+- **Plus rapide** : les images restent sur le disque (300 Mo au plus) et les grosses listes ne bloquent plus.
+
+## Nouveautés de la 1.6
+
+- **Onglets en haut**, comme sur la télé.
+- **Fiche au survol.** Passe la souris sur une affiche : titre, note, âge conseillé, durée et résumé s'affichent en grand.
+- **Graphite** devient l'ambiance par défaut. Les autres restent dans Réglages › Apparence.
 
 ## Nouveautés de la 1.5
 
@@ -52,8 +69,9 @@ Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte aff
   arrière, « Revenir au direct » rattrape. Une heure est gardée par défaut, réglable dans Réglages › Lecture. Cela marche
   avec les flux directs (.ts), ceux des codes Xtream et des portails, pas avec les flux HLS (.m3u8). La chaîne est écrite
   sur le disque (environ 4 Go par heure, 8 Go au plus) et effacée dès qu'on la quitte.
-- **Sous-titres en ligne.** Pendant un film, bouton « Audio et sous-titres » › « Chercher des sous-titres en ligne ». Il
-  faut une clé gratuite (opensubtitles.com/consumers), à mettre dans Réglages › Sous-titres.
+- **Sous-titres en ligne.** Pendant un film, bouton « Audio et sous-titres » › « Chercher des sous-titres en ligne ». La
+  clé est fournie avec l'application, et le site limite les téléchargements par jour, sans doute pour toutes les copies
+  ensemble. On peut mettre sa propre clé gratuite (opensubtitles.com/consumers) dans Réglages › Sous-titres.
   S'ils sont décalés : « Caler sur une phrase », puis un clic sur la
   phrase au moment où on l'entend.
 - **Guides de secours.** Les chaînes sans programme sont cherchées par leur nom dans des guides publics. Pays à choisir
@@ -95,7 +113,7 @@ programme, ou dont le titre ne dit pas qui joue, ne peut pas être trouvée. « 
 
 **Calendrier** montre le mois, avec les scores du football en différé. **Classements** : tableau et buteurs de 12
 compétitions. **Mes équipes** : suis une équipe ou un combattant, ses rencontres passent en tête. Le football vient de
-football-data.org, avec une clé gratuite à mettre dans les Réglages ; les autres sports viennent de ton guide TV.
+football-data.org, dont la clé est livrée ; les autres sports viennent de ton guide TV.
 
 ## Qualités
 « Une HD », « Une Full HD » et « Une 4K » n'ont qu'une ligne. À l'ouverture, EclaTV demande la qualité ; coche
@@ -108,8 +126,11 @@ Les tendances, les classements et les genres viennent de TMDB, complétés par t
 dans ton abonnement s'affichent.
 
 ## Notes IMDb, affiches et acteurs
-TMDB et OMDb demandent chacun une clé gratuite, à mettre dans Réglages › Films et séries. Aucune clé n'est livrée dans cette
-version publique.
+Tout marche sans réglage : les clés TMDB et OMDb sont livrées avec l'application. OMDb limite le nombre de demandes
+par jour, partagé entre toutes les copies : si les notes IMDb manquent, colle ta propre clé gratuite dans
+Réglages > Films et séries (https://www.omdbapi.com/apikey.aspx, à activer avec le lien reçu par e-mail).
+
+Le titre des films mis en avant et des fiches que tu ouvres est envoyé à TMDB, et leur numéro IMDb à OMDb.
 
 Usage non commercial seulement. Pour remplacer la clé TMDB dans toutes tes
 copies, pose à côté de ce fichier un `cle-tmdb.txt` contenant seulement la nouvelle clé. Une clé mise dans les
@@ -127,7 +148,7 @@ téléchargement attend que tu aies fini de regarder.
 Ces copies sont pour ton usage personnel : vérifie que ton fournisseur les autorise.
 
 ## Profils et code parental
-- Profils : bouton coloré en haut à gauche. Chacun a ses favoris, ses reprises et sa liste.
+- Profils : bouton coloré en haut à droite. Chacun a ses favoris, ses reprises et sa liste.
 - Code : Réglages > Profils et code. Il verrouille les catégories pour adultes reconnues à leur nom,
   et celles que tu choisis par un clic droit. Vérifie la liste : la reconnaissance n'est pas parfaite.
 - Un profil enfant ne voit pas ces catégories, et demande le code pour en sortir ou changer un réglage.

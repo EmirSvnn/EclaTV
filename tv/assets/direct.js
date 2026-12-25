@@ -19,7 +19,7 @@ async function majGuide(force) {
   if (c !== courante) return;
   const g = {}; (await groupes("tv")).forEach(x => { g[x.id] = x.nom; });
   const own = R.lienGuide ? [R.lienGuide] : S.adressesGuide();
-  if (!own.length && !secours.length) return;
+  if (!l.length || !own.length && !secours.length) return;
   guideEnCours = true;
   if (force) avis("Mise à jour du guide… Cela peut prendre quelques minutes.");
   guideForce = !!force;
@@ -86,7 +86,6 @@ async function carteChaine(t) {
 /* --- Grille du guide --- */
 const CAT_GUIDE = {};
 async function ecranGuide(mien) {
-  titre("Guide");
   const attente = message(guideEnCours ? "Chargement du guide… Cela peut prendre quelques minutes." : "Chargement…");
   let g, lignes; try { g = await groupes("tv"); lignes = (await lignesTV()).liste; } catch (e) { attente.textContent = e.message; return; }
   if (!encore(mien)) return;
@@ -151,10 +150,12 @@ async function ecranGuide(mien) {
 /* --- Sport --- */
 let rencontres = null;
 function lesRencontres() {
-  return rencontres = rencontres || (async () => {
+  if (rencontres) return rencontres;
+  rencontres = (async () => {
     const {par} = await lignesTV(), n = Math.floor(Date.now() / 1000);
     return Sport.trouve(await questionGuide("cherche", {a: n - 6 * 3600, b: n + 3 * 86400, mots: Sport.TOUT, chaine: MOTS.CHAINE}), par).map(x => Object.assign(x, {de: x.de + R.decalage * 60, a: x.a + R.decalage * 60}));
   })().catch(e => { rencontres = null; throw e; });
+  rencontres.quand = Date.now(); return rencontres;
 }
 const quandMatch = x => !x.aFixer ? jourDe(x.debut) + ", " + heure(x.debut) : T([0, 6].indexOf(new Date(x.debut * 1000).getDay()) >= 0 ? "Week-end du {0}, jour et heure à confirmer" : "Le {0}, à confirmer", new Date(x.debut * 1000).toLocaleDateString(CODES[langueApp]));
 /* Le guide TV connaît le vrai jour et la vraie heure d'un match du calendrier seul. */
@@ -184,7 +185,6 @@ function ouvreRencontre(x) {
   choix(x.genre === "match" ? x.a.nom + " – " + x.b.nom : x.nom, l, 0, texte);
 }
 async function ecranSport(mien) {
-  titre("Sport");
   const moi = memoire.sport = memoire.sport || {cat: "direct"};
   const attente = message("Recherche des rencontres dans le guide…", 21, 6);
   let r = []; try { r = await lesRencontres(); } catch (e) { r = []; }
@@ -252,7 +252,7 @@ const octets = o => o > 1e9 ? (o / 1e9).toFixed(1).replace(".", ",") + " " + T("
 async function lance1(v) {                       // démarre vraiment l'écriture
   try {
     let u = v.urls.find(x => /\.ts(\?|$)/.test(x)) || v.urls[0];
-    if (/^stalker:/.test(u)) { if (!S || v.source !== courante) throw new Error(T("Ouvre d'abord la source de cette vidéo.")); u = await S.resout(u); }
+    if (/^(stalker|jellyfin):/.test(u)) { if (!S || v.source !== courante) throw new Error(T("Ouvre d'abord la source de cette vidéo.")); u = await S.resout(u); }
     if (v.direct && enLecture && enLecture.live && S && S.connexions === 1 && !enLecture.garde && !(enLecture.v && v.chaine === enLecture.v.id && false)) { arrete(); avis("Ton abonnement n'a qu'une connexion : l'enregistrement la prend."); }
     const fin = v.direct ? "ts" : (u.split("?")[0].match(/\.(\w{2,4})$/) || [0, "mp4"])[1];
     v.etat = "actif"; v.erreur = "";
@@ -262,7 +262,7 @@ async function lance1(v) {                       // démarre vraiment l'écritur
 }
 function enregistre(t, nom, de, a) {
   const v = prefere(t), n = Date.now() / 1000, x = {id: "e" + Date.now().toString(36), genre: "video", nom, sous: t.nom, image: t.image, direct: true, chaine: v.id, urls: v.urls, agent: v.agent, source: courante, de, fin: a, quand: Date.now(), etat: "prevu", octets: 0, total: 0};
-  if (!v.urls.some(u => /\.ts(\?|$)|^stalker:/.test(u)) && /m3u8/.test(v.urls[0])) return avis("Cette chaîne ne peut pas être enregistrée.");
+  if (!v.urls.some(u => /\.ts(\?|$)|^(stalker|jellyfin):/.test(u)) && /m3u8/.test(v.urls[0])) return avis("Cette chaîne ne peut pas être enregistrée.");
   videos.unshift(x); rangeVideos();
   if (de <= n) { lance1(x); avis("Enregistrement en cours"); } else avis("Programmé. EclaTV doit rester ouvert à cette heure-là.");
 }
@@ -294,7 +294,6 @@ function reprendVideos() {                         // au démarrage : rien ne s'
   rangeVideos();
 }
 function ecranVideos() {
-  titre("Mes vidéos");
   const compte = el("div", "compte", T("Place libre : {0}", octets(Natif.place()))); $("ecran").appendChild(compte);
   const vide = message("", 0, 6);
   const etat = v => v.etat === "actif" ? T(v.direct ? "Enregistrement" : "Téléchargement") + "  ·  " + octets(v.octets) + (v.total ? " / " + octets(v.total) : "") : v.etat === "prevu" ? jourDe(v.de) + ", " + heure(v.de) : v.etat === "attente" ? T("En attente") : v.etat === "pause" ? T("En pause") : v.etat === "arrete" && !v.octets ? T("Échec") : octets(v.octets);

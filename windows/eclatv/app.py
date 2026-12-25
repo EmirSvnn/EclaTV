@@ -9,21 +9,21 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from heapq import nlargest
 from pathlib import Path
 
 from PySide6.QtCore import (QAbstractListModel, QEvent, QModelIndex, QObject, QPoint, QRect,
                             QRunnable, QSize, Qt, QStandardPaths, QThreadPool, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QImage, QKeySequence, QPainter,
                            QPen, QPixmap, QShortcut)
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFileDialog,
-                               QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget,
+                               QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from eclatv.i18n import comma, tr
-from eclatv import APP_NAME, USER_AGENT, VERSION, catalog, discover, formats, replay, sources, stalker, subtitles
+from eclatv import APP_NAME, VERSION, catalog, discover, formats, jellyfin, replay, sources, stalker, subtitles
 from eclatv.discover import Rows
 from eclatv.epg import Guide, backup_country
 from eclatv.guide_view import GuidePanel, ProgrammeCard, clock
@@ -35,7 +35,7 @@ from eclatv.player import Player
 from eclatv.profiles import Manage, ask_code, badge, choose_at_start
 from eclatv.qualities import (QUALITIES, SEPARATOR, QualityDialog, base_name, choose, families, labels, quality,
                               raw)
-from eclatv.scores import Scores
+from eclatv.scores import Scores, followed
 from eclatv.settings import Settings
 from eclatv.sport_view import SportPage
 from eclatv.subtitle_view import SearchDialog, SyncDialog
@@ -43,8 +43,9 @@ from eclatv.store import Store
 from eclatv import theme
 from eclatv.health import Health
 from eclatv.home_view import HomePage
+from eclatv.pictures import Pictures as Logos
 from eclatv.scenery import Backdrop
-from eclatv import update
+from eclatv import extras, motion, pictures, update
 from eclatv.timeshift import LATE, Relay
 from eclatv.theme import LINE, MINT, ON, RAISED, SOFT, STYLE, TEXT, icon, two_tone
 from eclatv.transfers import (ACTIVE, DONE, SCHEDULED, WAITING, Item, Transfers, ending)
@@ -70,64 +71,10 @@ class Task(QRunnable):
             result, error = None, caught
         except Exception as caught:   # le détail peut contenir une adresse : on ne montre que le type
             result, error = None, sources.SourceError(tr("Erreur imprévue ({0}).").format(type(caught).__name__))
-        self.signals.done.emit(self, result, error)
-
-
-# --- Logos ----------------------------------------------------------------
-
-class Logos(QObject):
-    ready = Signal()
-    AT_ONCE, MAX = 6, 6_000_000
-
-    def __init__(self, parent=None, size=(80, 80), keep=1500, ratio=2):
-        super().__init__(parent)
-        self.size, self.keep, self.ratio = QSize(*size), keep, ratio
-        self.net = QNetworkAccessManager(self)
-        self.images: dict[str, QPixmap | None] = {}
-        self.waiting: list[str] = []
-        self.active: set[str] = set()
-
-    def get(self, url: str) -> QPixmap | None:
-        if not url.startswith(("http://", "https://")):
-            return None
-        if url in self.images:
-            return self.images[url]
-        if url not in self.active:
-            if url in self.waiting:
-                self.waiting.remove(url)
-            self.waiting.append(url)          # le dernier demandé est à l'écran : il passe d'abord
-            del self.waiting[:-60]
-            self._next()
-        return None
-
-    def _next(self):
-        while self.waiting and len(self.active) < self.AT_ONCE:
-            url = self.waiting.pop()
-            self.active.add(url)
-            request = QNetworkRequest(QUrl(url))
-            request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, USER_AGENT)
-            request.setTransferTimeout(10_000)
-            reply = self.net.get(request)
-            reply.downloadProgress.connect(
-                lambda got, _total, r=reply: r.abort() if got > self.MAX else None)
-            reply.finished.connect(lambda r=reply, u=url: self._finish(r, u))
-
-    def _finish(self, reply, url):
-        pixmap = None
-        if reply.error() == QNetworkReply.NetworkError.NoError:
-            image = QImage.fromData(reply.readAll())
-            if not image.isNull():
-                pixmap = QPixmap.fromImage(image.scaled(
-                    self.size, Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation))
-                pixmap.setDevicePixelRatio(self.ratio)
-        reply.deleteLater()
-        self.active.discard(url)
-        self.images[url] = pixmap
-        if len(self.images) > self.keep:
-            del self.images[next(iter(self.images))]
-        self.ready.emit()
-        self._next()
+        try:
+            self.signals.done.emit(self, result, error)
+        except RuntimeError:          # la fenêtre vient d'être fermée
+            pass
 
 
 # --- Liste des chaînes ----------------------------------------------------
@@ -185,8 +132,7 @@ class ChannelDelegate(QStyledItemDelegate):
             p.setBrush(QColor(MINT))
             p.drawRoundedRect(box.left(), box.top() + 16, 4, box.height() - 32, 2, 2)
         logo_box = QRect(box.left() + 12, box.top() + 10, 44, 44)
-        logo = self.window.logos.get(channel.logo) \
-            if channel.logo and self.window.store.settings["logos"] else None
+        logo = self.window.logo_of(channel)
         if logo:
             size = logo.deviceIndependentSize().toSize()
             p.drawPixmap(logo_box.center().x() - size.width() // 2 + 1,
@@ -237,7 +183,7 @@ class ChannelDelegate(QStyledItemDelegate):
 
 # --- Ajouter une source ---------------------------------------------------
 
-KINDS = ("xtream", "m3u", "stalker")      # dans l'ordre des onglets
+KINDS = ("xtream", "m3u", "stalker", "jellyfin")      # dans l'ordre des onglets
 
 
 class AddSource(QDialog):
@@ -275,16 +221,29 @@ class AddSource(QDialog):
         self.mac = QLineEdit(placeholderText="00:1A:79:…")
         form3.addRow(tr("Adresse du portail"), self.portal)
         form3.addRow(tr("Adresse MAC"), self.mac)
-        for f in (form, form2, form3):
+        home, form4 = QWidget(), QFormLayout()
+        home.setLayout(form4)
+        self.home = QLineEdit(placeholderText=tr("http://192.168.1.20:8096"))
+        self.home_user = QLineEdit()
+        self.home_password = QLineEdit(echoMode=QLineEdit.EchoMode.Password, placeholderText=tr("Vide si tu n'en as pas mis"))
+        self.found = QLabel(objectName="soft", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+        form4.addRow(tr("Adresse de Jellyfin"), self.home)
+        form4.addRow(tr("Identifiant"), self.home_user)
+        form4.addRow(tr("Mot de passe"), self.home_password)
+        form4.addRow("", self.found)
+        for f in (form, form2, form3, form4):
             f.setContentsMargins(2, 16, 2, 4)
             f.setVerticalSpacing(11)
             f.setHorizontalSpacing(14)
         for f, box in ((form, self.server), (form, self.user), (form, self.password),
-                       (form2, self.link), (form3, self.portal), (form3, self.mac)):
+                       (form2, self.link), (form3, self.portal), (form3, self.mac),
+                       (form4, self.home), (form4, self.home_user), (form4, self.home_password)):
             f.labelForField(box).setMinimumHeight(38)
         self.tabs.addTab(xtream, tr("Codes Xtream"))
         self.tabs.addTab(m3u, tr("Liste M3U"))
         self.tabs.addTab(portal, tr("Portail Stalker"))
+        self.tabs.addTab(home, "Jellyfin")
+        self.tabs.currentChanged.connect(self._look_home)
 
         intro = QLabel(tr("{0} ne fournit aucune chaîne. Entre les codes ou le lien donnés par ton fournisseur.").format(APP_NAME), objectName="soft", wordWrap=True)
         self.message = QLabel(objectName="error", wordWrap=True)
@@ -319,11 +278,31 @@ class AddSource(QDialog):
             self.name.setText(source.name)
             place = KINDS.index(source.kind)
             self.tabs.setCurrentIndex(place)
-            for i in range(3):
+            for i in range(len(KINDS)):
                 self.tabs.setTabEnabled(i, i == place)
-            (self.server, self.link, self.portal)[place].setText(source.url)
-            (self.mac if place == 2 else self.user).setText(source.username)
-            self.password.setText(source.password)
+            (self.server, self.link, self.portal, self.home)[place].setText(source.url)
+            (self.user, self.user, self.mac, self.home_user)[place].setText(source.username)
+            (self.home_password if source.kind == "jellyfin" else self.password).setText(source.password)
+
+    looking = None
+
+    def _look_home(self):
+        """Cherche Jellyfin sur le réseau de la maison, la première fois que son onglet s'ouvre."""
+        if KINDS[self.tabs.currentIndex()] != "jellyfin" or self.looking or self.home.text():
+            return
+        self.found.setText(tr("Recherche de Jellyfin chez toi…"))
+        self.looking = Task(jellyfin.discover)
+        self.looking.signals.done.connect(self._home_found)
+        QThreadPool.globalInstance().start(self.looking)
+
+    def _home_found(self, _task, servers, _error):
+        if not servers:
+            return self.found.setText(tr("Aucun Jellyfin trouvé tout seul. Tape l'adresse affichée dans Jellyfin, et vérifie qu'il est lancé."))
+        name, address = servers[0]
+        if not self.home.text().strip():
+            self.home.setText(address)
+            self.name.setPlaceholderText(name)
+        self.found.setText(tr("Trouvé : {0}").format(", ".join(f"{n} ({a})" for n, a in servers)))
 
     def _phone(self):
         dialog = PhoneDialog(self)
@@ -332,7 +311,8 @@ class AddSource(QDialog):
         given = dialog.values
         self.tabs.setCurrentIndex(KINDS.index(given["kind"]))
         for box, name in ((self.name, "name"), (self.server, "server"), (self.user, "user"), (self.password, "password"),
-                          (self.link, "link"), (self.portal, "portal"), (self.mac, "mac")):
+                          (self.link, "link"), (self.portal, "portal"), (self.mac, "mac"), (self.home, "jserver"),
+                          (self.home_user, "juser"), (self.home_password, "jpassword")):
             box.setText(given[name])
         if given["kind"] == "m3u" and "://" not in given["link"]:      # jamais un fichier de ce PC demandé à distance
             return self._fail(tr("Le lien doit commencer par http:// ou https://."))
@@ -353,17 +333,20 @@ class AddSource(QDialog):
     def _submit(self, allow_bad=False):
         kind = KINDS[self.tabs.currentIndex()]
         xtream = kind == "xtream"
-        address = {"xtream": self.server, "m3u": self.link, "stalker": self.portal}[kind].text().strip()
-        if not address or (kind == "stalker" and not self.mac.text().strip()) or (xtream and not (self.user.text().strip() and self.password.text())):
+        own = kind == "jellyfin"
+        address = {"xtream": self.server, "m3u": self.link, "stalker": self.portal, "jellyfin": self.home}[kind].text().strip()
+        if not address or (own and not self.home_user.text().strip()) or (kind == "stalker" and not self.mac.text().strip()) or (xtream and not (self.user.text().strip() and self.password.text())):
             return self._fail(tr("Remplis tous les champs."))
         try:
-            default = sources.normalize_server(address).split("//")[1] if xtream else \
+            if own:
+                address = jellyfin.normalize(address)
+            default = sources.normalize_server(address).split("//")[1] if xtream else "Jellyfin" if own else \
                 tr("Portail Stalker") if kind == "stalker" else tr("Liste M3U")
         except sources.SourceError as error:
             return self._fail(str(error))
         source = Source(self.name.text().strip() or default, kind, address,
-                        self.user.text().strip() if xtream else self.mac.text().strip() if kind == "stalker" else "",
-                        self.password.text() if xtream else "", allow_bad)
+                        self.user.text().strip() if xtream else self.home_user.text().strip() if own else self.mac.text().strip() if kind == "stalker" else "",
+                        self.password.text() if xtream else self.home_password.text() if own else "", allow_bad)
         if self.edited:
             source.id = self.edited.id
             source.guide_url = self.edited.guide_url
@@ -430,6 +413,9 @@ class Film:
     search_name: str = ""          # pour chercher des sous-titres
     year: int = 0
     tmdb: int = 0
+    intro: float | None = None     # où « Passer l'intro » vient d'être demandé
+    intro_at: float = 0.0
+    intro_done: bool = False
 
     @property
     def label(self):
@@ -469,11 +455,14 @@ class Window(QMainWindow):
         self.replay_from = 0.0
         self.replay_tries = 0
         self.playing: tuple[str, Channel] | None = None
+        pictures.FOLDER = store.folder / "images"
+        pictures.workers().start(pictures.tidy)
         self.logos = Logos(self)
         self.stars = {True: icon("star-on", MINT), False: icon("star", SOFT)}
         self.posters = Logos(self, (300, 450), 260, 1)
         self.scenes = Logos(self, (1280, 720), 8, 1)
         self.faces = Logos(self, (185, 278), 120, 1)
+        self.signs = Logos(self, (500, 220), 120, 1)       # titres dessinés
         sources.plain = stalker.resolver(store.source)
         self.player = Player(self, store.settings)
         self.player.relay = Relay()
@@ -501,6 +490,10 @@ class Window(QMainWindow):
         self.player.attach(int(self.video.winId()))
         self.player.state.connect(self._player_state)
         self.health = Health(self)
+        self.skip_bubble = motion.SkipBubble(self, tr("Passer l'intro"), self.skip_intro)
+        self.match_bubble = motion.MatchBubble(self, self._watch_match, lambda: self.match_bubble.hide())
+        self.match_bubble.close_button.setText(tr("Plus tard"))
+        self.match_bubble.watch.setText(tr("Regarder"))
         self.player.stalled.connect(self.health.cut)
         self.player.set_volume(store.volume)
         self._apply_settings()
@@ -520,6 +513,7 @@ class Window(QMainWindow):
         self.transfer_timer.timeout.connect(self._transfer_tick)
         self.transfer_timer.start()
         self.refreshed: set[str] = set()
+        self.told: set[str] = set()              # matchs déjà annoncés
         self.guide_tried: set[str] = set()
 
         self._show_source(store.current_source or (store.sources[0].id if store.sources else ""))
@@ -573,48 +567,68 @@ class Window(QMainWindow):
         button.clicked.connect(action)
         return button
 
-    def _rail_button(self, name, label):
-        button = QToolButton(objectName="rail", text=label, icon=two_tone(name), checkable=True)
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        button.setIconSize(QSize(25, 25))
-        button.setSizePolicy(button.sizePolicy().horizontalPolicy().Expanding, button.sizePolicy().verticalPolicy())
+    def _tab(self, label, name=""):
+        """Un onglet de la barre du haut ; avec « name », une icône."""
+        button = QToolButton(objectName="tab", checkable=True, toolTip=label if name else "")
+        button.setAccessibleName(label)
+        if name:
+            button.setIcon(two_tone(name))
+            button.setIconSize(QSize(21, 21))
+        else:
+            button.setText(label)
         return button
 
     def _build(self):
         self.rail = QWidget(objectName="side")
-        self.rail.setFixedWidth(96)
-        rail = QVBoxLayout(self.rail)
-        rail.setContentsMargins(10, 18, 6, 14)
-        rail.setSpacing(6)
-        mark = QLabel(alignment=Qt.AlignmentFlag.AlignCenter, toolTip=f"{APP_NAME} {VERSION}")
-        mark.setPixmap(theme.mark(46))
-        rail.addWidget(mark)
-        rail.addWidget(QLabel(theme.wordmark(), objectName="logosmall", alignment=Qt.AlignmentFlag.AlignCenter))
-        rail.addSpacing(12)
+        self.rail.setFixedHeight(66)
+        bar = QGridLayout(self.rail)
+        bar.setContentsMargins(20, 10, 20, 4)
+        mark = QLabel(toolTip=f"{APP_NAME} {VERSION}")
+        mark.setPixmap(theme.mark(34))
+        brand = QHBoxLayout()
+        brand.setSpacing(10)
+        brand.addWidget(mark)
+        brand.addWidget(QLabel(theme.wordmark(), objectName="brand"))
+        brand.addStretch()
+        tabs, tools = QFrame(objectName="pill"), QFrame(objectName="pill")
+        middle, right = QHBoxLayout(tabs), QHBoxLayout(tools)
+        for row in (middle, right):
+            row.setContentsMargins(5, 4, 5, 4)
+            row.setSpacing(2)
         self.mode_buttons = {}
-        for mode, name, label in (("home", "home", tr("Accueil")), ("tv", "tv", "TV"), ("guide", "guide", tr("Guide")),
-                                  ("film", "film", tr("Films")), ("serie", "serie", tr("Séries")),
-                                  ("sport", "sport", tr("Sport")), ("videos", "videos", tr("Mes vidéos"))):
-            button = self._rail_button(name, label)
+        for mode, label in (("home", tr("Accueil")), ("tv", "TV"), ("guide", tr("Guide")), ("film", tr("Films")),
+                            ("serie", tr("Séries")), ("sport", tr("Sport"))):
+            button = self._tab(label)
             if mode == "guide":
                 self.guide_button = button
                 button.clicked.connect(self.toggle_guide)
             else:
                 self.mode_buttons[mode] = button
                 button.clicked.connect(lambda _=False, m=mode: self.show_mode(m))
-            rail.addWidget(button)
-        rail.addStretch()
-        settings = self._rail_button("settings", tr("Réglages"))
+            middle.addWidget(button)
+        videos = self.mode_buttons["videos"] = self._tab(tr("Mes vidéos"), "videos")
+        videos.clicked.connect(lambda: self.show_mode("videos"))
+        right.addWidget(videos)
+        settings = self._tab(tr("Réglages"), "settings")
         settings.setCheckable(False)
         settings.clicked.connect(lambda: self.open_settings())
-        rail.addWidget(settings)
-        self.profile_button = QToolButton(objectName="flat", toolTip=tr("Changer de profil"),
+        right.addWidget(settings)
+        self.profile_button = QToolButton(objectName="tab", toolTip=tr("Changer de profil"),
                                           popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.profile_button.setIconSize(QSize(38, 38))
+        self.profile_button.setStyleSheet("padding: 3px;")
+        self.profile_button.setIconSize(QSize(30, 30))
         self.profile_menu = QMenu(self)
         self.profile_menu.aboutToShow.connect(self._fill_profile_menu)
         self.profile_button.setMenu(self.profile_menu)
-        rail.addWidget(self.profile_button, 0, Qt.AlignmentFlag.AlignCenter)
+        right.addWidget(self.profile_button)
+        end = QHBoxLayout()
+        end.addStretch()
+        end.addWidget(tools)
+        bar.addLayout(brand, 0, 0)
+        bar.addWidget(tabs, 0, 1)
+        bar.addLayout(end, 0, 2)
+        bar.setColumnStretch(0, 1)
+        bar.setColumnStretch(2, 1)
         self._show_profile()
 
         self.side = QWidget(objectName="side")
@@ -737,7 +751,7 @@ class Window(QMainWindow):
         self.panel.setMinimumWidth(260)
         self.stage.setMinimumWidth(480)
         backdrop = Backdrop()
-        across = QHBoxLayout(backdrop)
+        across = QVBoxLayout(backdrop)
         across.setContentsMargins(0, 0, 0, 0)
         across.setSpacing(0)
         across.addWidget(self.rail)
@@ -812,7 +826,7 @@ class Window(QMainWindow):
         row.addWidget(self.restart_button)
         self.skip_button = QPushButton(tr("Passer l'intro"), toolTip=tr("Avance d'une durée fixe, à choisir dans les Réglages"))
         self.skip_button.clicked.connect(
-            lambda: self._seek(self.player.position() + self.store.settings["intro_skip"]))
+            self.skip_intro)
         self.next_button = QPushButton(tr("Épisode suivant"))
         self.next_button.clicked.connect(lambda: self._episode_step(1))
         for button in (self.skip_button, self.next_button):
@@ -936,10 +950,11 @@ class Window(QMainWindow):
         if play:
             self.vod.sheet._play(False)
 
-    def ask_heroes(self, titles, hero=None):
-        """Cherche l'image, le résumé et la note des titres à la une."""
+    def ask_heroes(self, titles, hero=None, brief=False):
+        """Cherche l'image, le résumé et la note des titres à la une, ou d'un titre survolé (« brief ») :
+        OMDb limite ses demandes par jour, il attend alors l'ouverture de la fiche."""
         source_id = self.loaded_source
-        keys = self.store.tmdb_key, self.store.omdb_key
+        keys = self.store.tmdb_key, "" if brief else self.store.omdb_key
         hero, source = hero or self.home.hero, self.store.source(source_id)
         if not source:
             return
@@ -1013,6 +1028,12 @@ class Window(QMainWindow):
             self.vod.showcase.tell("")
             self.vod.show_rows(rows)
             self._fill_categories()
+
+            def themed(found, _error):
+                if found and self._stamp is stamp and kind in self.shelves:
+                    self.shelves[kind][2].daily = found
+                    self.vod.show_rows(self.shelves[kind][2])
+            self._run(f"thèmes {id(stamp)}", lambda: extras.daily(library, self.meta, kind, key), themed)
         self._run(f"rangées {id(stamp)}", first, ready)
 
     def ask_genre(self, number):
@@ -1023,7 +1044,59 @@ class Window(QMainWindow):
         def done(titles, error):
             if titles and self.vod.kind == kind and self.shelves.get(kind, (0, 0))[1] is known[1]:
                 self.vod.fill_genre(number, titles)
-        self._run(f"genre {kind} {number}", lambda: discover.genre(known[1], self.meta, kind, key, number), done)
+        if isinstance(number, str) and number.startswith("t:"):
+            self._run(f"thème {kind} {number}", lambda: extras.theme_titles(known[1], self.meta, kind, key, number[2:]), done)
+        elif isinstance(number, int):
+            self._run(f"genre {kind} {number}", lambda: discover.genre(known[1], self.meta, kind, key, number), done)
+
+    def ask_sagas(self):
+        """Une fois par ouverture : une quarantaine de petites demandes, gardées un mois."""
+        key, known = self.store.tmdb_key, self.shelves.get("film")
+        if not key or not known or known[2].sagas is not None:
+            return
+
+        def done(found, error):
+            if self.shelves.get("film", (0, 0))[1] is known[1]:
+                self.shelves["film"][2].sagas = found or []
+                self.vod.show_rows(self.shelves["film"][2]) if self.vod.kind == "film" else None
+        self._run("sagas", lambda: extras.sagas(known[1], self.meta, key), done)
+
+    def ask_saga(self, title, number):
+        """Les autres films de la même saga, présents dans la source."""
+        source_id, key, known = self.loaded_source, self.store.tmdb_key, self.shelves.get("film")
+        mine = [t for t in self.titles if t.kind == "film" and self.allowed(t.kind, t.group)]
+
+        def done(found, _error):
+            if found and self._same_sheet(title, source_id):
+                self.vod.sheet.show_saga(found)
+        self._run(f"saga {title.id} {time.monotonic()}",
+                  lambda: extras.saga(known[1] if known else discover.Library(mine), self.meta, key, number), done)
+
+    tops = ("", 0.0, None)       # source, heure, (films, séries)
+
+    def ask_tops(self):
+        """Le Top 10 de l'accueil. Les titres de la dernière fois s'affichent en attendant."""
+        source_id, key, titles = self.loaded_source, self.store.tmdb_key, self.titles
+        if not key or not titles or self.tops[0] == source_id and time.time() - self.tops[1] < 6 * 3600:
+            return
+        self.tops = (source_id, time.time(), self.tops[2] if self.tops[0] == source_id else None)
+        libraries = {k: v[1] for k, v in self.shelves.items()}
+
+        def work():
+            mine = self.permitted()
+            found = []
+            for kind, what in (("film", "movie"), ("serie", "tv")):
+                wanted = self.meta.ranking(f"/trending/{what}/week", key, 5, .5)
+                library = libraries.get(kind) or discover.Library(discover.likely([t for t in mine if t.kind == kind], wanted))
+                found.append(library.matched(wanted)[:10])
+            return found
+
+        def done(found, _error):
+            if self.loaded_source == source_id:
+                self.tops = (source_id, time.time() if found else 0.0, found)
+                if self.mode == "home":
+                    self.home.refresh()
+        self._run(f"top {source_id}", work, done)
 
     def pick_category(self, view):
         """Choisit une ligne de la colonne de gauche, comme un clic."""
@@ -1058,7 +1131,7 @@ class Window(QMainWindow):
         if self.mode == "home":
             self.home.refresh()
         elif self.mode in ("film", "serie"):
-            titles = [t for t in self.titles if t.kind == self.mode and self.allowed(t.kind, t.group)]
+            titles = self.permitted(self.mode)
             self.vod.show_kind(self.mode, titles, self._open_shelves)
             self._fill_categories()
 
@@ -1201,7 +1274,7 @@ class Window(QMainWindow):
         source, source_id = self.store.source(self.loaded_source), self.loaded_source
         if url in self.probes:
             return self.vod.sheet.show_format(self.probes[url])
-        if not self.store.settings["probe"] or not source or not url.startswith(("http://", "https://", "stalker://")):
+        if not self.store.settings["probe"] or not source or not url.startswith(("http://", "https://", "stalker://", "jellyfin://")):
             return
         turn = self._probe_turn = self._probe_turn + 1
 
@@ -1327,6 +1400,84 @@ class Window(QMainWindow):
                                    and bool(self.store.settings["intro_skip"]))
         if time.monotonic() - self.film_saved > 15:
             self._save_film()
+
+        self._watch_intro(film)
+
+    # --- « Passer l'intro » : retenu pour chaque série ---
+    def _intro_key(self, film):
+        return f"{film.source_id}:serie:{film.title.id}"
+
+    def skip_intro(self):
+        film = self.film
+        if not film or not film.episode:
+            return
+        here = self.player.position() or film.place
+        known = self.store.intros.get(self._intro_key(film))
+        film.intro, film.intro_at, film.intro_done = here, time.monotonic(), True
+        self.skip_bubble.hide()
+        self._seek(here + (known[1] if known else self.store.settings["intro_skip"] or 85))
+
+    def _learn_intro(self, film, place):
+        """Un saut dans les secondes qui suivent corrige la durée retenue."""
+        if film.intro is None or not film.episode:
+            return
+        if time.monotonic() - film.intro_at > 25:
+            film.intro = None
+            return
+        film.intro_at, length = time.monotonic(), place - film.intro
+        if 5 <= length <= 300:
+            self.store.intros[self._intro_key(film)] = [round(film.intro), round(length)]
+            self.save()
+
+    def _watch_intro(self, film):
+        known = self.store.intros.get(self._intro_key(film)) if film.episode and not film.intro_done and self.store.settings["intro_skip"] else None
+        due = bool(known) and self.last_state == "lecture" and known[0] - 12 <= film.place < known[0] + known[1] - 4
+        if due and not self.mini and not self.isMinimized():
+            if not self.skip_bubble.isVisible():
+                self.skip_bubble.settle(self.video)
+        elif self.skip_bubble.isVisible():
+            self.skip_bubble.hide()
+
+    # --- Un match d'une équipe suivie va commencer ---
+    match = None
+
+    def _look_matches(self):
+        if not self.store.settings["match_alert"] or not self.store.teams or not self.loaded_source:
+            return
+        self.sport.look()
+        now = time.time()
+        for event in self.sport.events:
+            mark = f"{event.start // 1800}:{event.title}"
+            if event.start and not event.again and event.shows and -60 <= event.start - now <= 600 and mark not in self.told \
+                    and followed(self.store.teams, event.sport, event.sides):
+                self.told.add(mark)
+                self.match = event
+                minutes = max(0, round((event.start - now) / 60))
+                bubble = self.match_bubble
+                bubble.when.setText(tr("Dans {0} min").format(minutes) if minutes else tr("Maintenant"))
+                bubble.name.setText(event.title)
+                bubble.where.setText(event.shows[0][0].name)
+                bubble.settle(self, 30)
+                QApplication.alert(self)
+                return
+
+    def _watch_match(self):
+        self.match_bubble.hide()
+        if self.match:
+            self.open_channel(self.match.shows[0][0])
+
+    # --- Images choisies ou manquantes ---
+    def logo_of(self, channel):
+        """Le logo de la source ; s'il manque ou ne marche pas, celui de la base publique."""
+        if not self.store.settings["logos"]:
+            return None
+        if channel.logo and not self.logos.failed(channel.logo):
+            return self.logos.get(channel.logo)
+        spare = extras.spare_logo(channel.name, channel.group)
+        return self.logos.get(spare) if spare else None
+
+    def poster_of(self, title) -> str:
+        return self.store.covers.get(f"{self.loaded_source}:{title.kind}:{title.id}") or title.poster
 
     def _save_film(self, finished=False):
         film = self.film
@@ -1605,7 +1756,10 @@ class Window(QMainWindow):
 
     def _videos_changed(self):
         count = sum(i.state in (ACTIVE, WAITING) for i in self.transfers.items)
-        self.mode_buttons["videos"].setText(tr("Vidéos  {0}").format(count) if count else tr("Mes vidéos"))
+        videos = self.mode_buttons["videos"]
+        videos.setText(str(count) if count else "")
+        videos.setAccessibleName(tr("Vidéos  {0}").format(count) if count else tr("Mes vidéos"))
+        videos.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if count else Qt.ToolButtonStyle.ToolButtonIconOnly)
         if self.mode == "videos":
             self._fill_categories()
         if self.guide_panel.isVisible():
@@ -1664,6 +1818,38 @@ class Window(QMainWindow):
 
     def _allowed_key(self, key):
         return self.unlocked or not self.store.is_locked(key)
+
+    _index = (None, {})
+    _fresh = (None, {})
+
+    def permitted(self, kind=None) -> list:
+        """Les titres que ce profil peut voir. La question n'est posée qu'une fois par catégorie."""
+        answers = {}
+        found = []
+        for t in self.titles:
+            if kind is None or t.kind == kind:
+                mark = t.kind, t.group
+                if mark not in answers:
+                    answers[mark] = self.allowed(*mark)
+                if answers[mark]:
+                    found.append(t)
+        return found
+
+    def known_titles(self) -> dict:
+        """Clé → titre, pour retrouver les reprises et « Ma liste » sans tout relire."""
+        if self._index[0] is not self.titles:
+            start = f"{self.titles_of}:"
+            self._index = self.titles, {f"{start}{t.kind}:{t.id}": t for t in self.titles}
+        return self._index[1]
+
+    def newest(self, kind) -> list:
+        """Les derniers ajouts, du plus récent au plus ancien."""
+        if self._fresh[0] is not self.titles:
+            self._fresh = self.titles, {}
+        if kind not in self._fresh[1]:
+            own = [t for t in self.titles if t.kind == kind]
+            self._fresh[1][kind] = nlargest(400, (t for t in own if t.added), key=lambda t: t.added) or own[:400]
+        return self._fresh[1][kind]
 
     def allowed(self, kind, group):
         """Ce profil voit-il cette catégorie ?"""
@@ -2038,7 +2224,7 @@ class Window(QMainWindow):
             menu.addAction(tr("Mettre à jour les chaînes"), lambda: self.update_source())
             menu.addAction(tr("Mettre à jour le guide"), lambda: self.update_guide())
             menu.addAction(tr("Mettre à jour les films et séries"), lambda: self.update_catalog())
-            if self.store.source(self.loaded_source).kind != "m3u":
+            if self.store.source(self.loaded_source).kind in ("xtream", "stalker"):
                 menu.addAction(tr("Infos de l'abonnement…"), self.show_account)
             menu.addAction(tr("Modifier cette source…"), lambda: self.add_source(True))
             menu.addAction(tr("Supprimer cette source…"), self.delete_source)
@@ -2063,6 +2249,8 @@ class Window(QMainWindow):
             QMessageBox.warning(self, APP_NAME, tr("Les chaînes n'ont pas pu être enregistrées sur le "
                                 "disque. Elles restent utilisables jusqu'à la fermeture."))
         self._show_source(source.id, channels)
+        if source.kind == "jellyfin":       # il n'y a pas de chaînes
+            self.show_mode("film")
 
     def update_source(self, quiet=False):
         source = self.store.source(self.loaded_source)
@@ -2253,6 +2441,7 @@ class Window(QMainWindow):
 
     def _new_minute(self):
         self._offer_update()
+        self._look_matches()
         now = time.time()
         if self.loaded_source:
             found = self.guide.on_air(now - self.guide_shift)
@@ -2408,6 +2597,7 @@ class Window(QMainWindow):
     def _seek(self, place):
         if self.film:
             place = max(0, min(place, self.film.length - 5 if self.film.length else place))
+            self._learn_intro(self.film, place)
             if self.last_state in ("lecture", "pause"):
                 self.film.place = place
                 self.seek.setValue(int(place))
@@ -2510,6 +2700,7 @@ class Window(QMainWindow):
 
     def _apply_settings(self):
         settings = self.store.settings
+        motion.CALM = settings["calm"]
         self.player.caching = settings["buffer"]
         self.player.relay.seconds = settings["timeshift"] * 60
         self.player.hardware = settings["hardware"]
@@ -2571,11 +2762,13 @@ class Window(QMainWindow):
             wanted = page.view
             film, rows = self.mode == "film", page.rows
             entries = [(tr("À découvrir"), page.HOME, None)]
+            own_key = self.store.tmdb_key
             if rows.trending:
                 entries.append((tr("En tendance"), page.TRENDS, len(rows.trending)))
             entries += [(tr("Les mieux notés"), page.BEST, len(rows.best) or None),
                         (tr("Sortis cette année") if film else tr("Nouvelles cette année"), page.YEAR, len(rows.year) or None),
-                        (tr("Genres"), page.GENRES, None), (tr("Récemment ajoutés"), page.NEW, None),
+                        (tr("Genres"), page.GENRES, None), *([(tr("Thèmes"), page.THEMES, None)] if own_key else []),
+                        *([(tr("Sagas"), page.SAGAS, None)] if own_key and film else []), (tr("Récemment ajoutés"), page.NEW, None),
                         (tr("Reprendre"), page.RESUME, None), (tr("Ma liste"), page.MINE, None),
                         (tr("Tous les films") if film else tr("Toutes les séries"), page.ALL, len(content)),
                         (tr("Catégories de ta source"), None, None)]
@@ -2621,10 +2814,12 @@ class Window(QMainWindow):
                 return
             if self.mode == "sport":
                 return self.sport.choose(view)
-            if view != self.vod.GENRES:
+            if view not in self.vod.GRIDS or view != self.vod.view:
                 self.vod.genre = None
             self.vod.view = view
             self.vod.stack.setCurrentIndex(0)
+            if view == self.vod.SAGAS:
+                self.ask_sagas()
             self.vod.refresh()
         elif item:
             self.view = item.data(Qt.ItemDataRole.UserRole)
@@ -2808,6 +3003,7 @@ class Window(QMainWindow):
         if self.mini:
             self.toggle_mini()
         was_film = bool(self.film)
+        self.skip_bubble.hide()
         self._leave_replay()
         self.playing = None
         self.player.stop()
@@ -3092,7 +3288,7 @@ class Window(QMainWindow):
 
     def open_outside(self, url, name=""):
         """Donne l'adresse à un autre lecteur installé sur le PC."""
-        if url.startswith(f"{stalker.SCHEME}://"):       # l'adresse d'un portail se demande au dernier moment
+        if url.startswith((f"{stalker.SCHEME}://", f"{jellyfin.SCHEME}://")):       # l'adresse d'un portail se demande au dernier moment
             def done(found, error):
                 if found:
                     self.open_outside(found, name)

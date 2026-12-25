@@ -5,6 +5,7 @@ const garde = {
   ecrit(nom, valeur) { try { localStorage.setItem(nom, JSON.stringify(valeur)); } catch (e) { /* mémoire pleine */ } }
 };
 const sansAccent = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const cleNom = n => sansAccent(n).replace(/[^a-z0-9]+/g, " ").trim();
 const nombre = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const QUALITES = [["4K", /\b(4k|uhd|2160p)\b/i, 3], ["FHD", /\b(fhd|full ?hd|1080[pi])\b/i, 2], ["HD", /\b(hd|720p)\b/i, 1], ["SD", /\b(sd|480p|576[pi])\b/i, 0]];
 const EXTRAS = /\b(4k|uhd|2160p|fhd|full ?hd|1080[pi]|hd|720p|sd|480p|576[pi]|hevc|h\.?265|h\.?264|50 ?fps|60 ?fps|raw)\b/ig;
@@ -70,16 +71,28 @@ class Xtream {
     this.s.url = adresse(this.s.url);
     const c = await this.api(), u = c && c.user_info;
     if (!u) throw new Error(T("Ce serveur ne répond pas comme un serveur Xtream."));
-    if (String(u.auth) === "0") throw new Error(T("Identifiant ou mot de passe refusé par le serveur."));
+    const refus = t => { const e = new Error(t); e.refus = true; return e; };
+    if (String(u.auth) === "0") throw refus(T("Identifiant ou mot de passe refusé par le serveur."));
     const etat = String(u.status || "Active").toLowerCase();
-    if (etat !== "active" && etat !== "trial") throw new Error(T("Cet abonnement {0}.", T({expired: "a expiré", banned: "est bloqué", disabled: "est désactivé"}[etat] || "n'est pas actif")));
+    if (etat !== "active" && etat !== "trial") throw refus(T("Cet abonnement {0}.", T({expired: "a expiré", banned: "est bloqué", disabled: "est désactivé"}[etat] || "n'est pas actif")));
+    this.statut = etat; this.actives = nombre(u.active_cons); this.essai = String(u.is_trial) === "1";
     this.fin = nombre(u.exp_date);
     this.connexions = nombre(u.max_connections);
     this.fuseau = (c.server_info && c.server_info.timezone) || "";
     this.formats = Array.isArray(u.allowed_output_formats) ? u.allowed_output_formats : [];
   }
   chemin(genre, id, ext) { return [this.s.url, genre, encodeURIComponent(this.s.identifiant), encodeURIComponent(this.s.secret), encodeURIComponent(id) + "." + ext].join("/"); }
-  async groupes(genre) {
+  /* Les listes sont gardées sur la télé : le démarrage suivant ne les attend plus. */
+  async deja(quoi, demande1, neuve) {
+    if (!this.memoire) return demande1();
+    const k = "lot " + this.memoire + " " + quoi, pour = this.s.url + this.s.identifiant + this.s.secret, m = await memo.lit(k).catch(() => null);
+    const prend = async () => { const l = await demande1(); this.quand = Date.now(); if (l.length) setTimeout(() => memo.ecrit(k, {quand: Date.now(), pour, l}), 2500); return l; };
+    if (!m || m.pour !== pour || !m.l.length) return prend();
+    if (Date.now() - m.quand > 6 * 36e5) setTimeout(() => prend().then(neuve).catch(() => {}), 6000);
+    this.quand = Math.min(this.quand || Infinity, m.quand); return m.l;
+  }
+  groupes(genre) { return this.deja("groupes " + genre, () => this.groupes1(genre), () => { if (this.neuve) this.neuve(genre); }); }
+  async groupes1(genre) {
     const r = await this.api({tv: "get_live_categories", film: "get_vod_categories", serie: "get_series_categories"}[genre]);
     return (Array.isArray(r) ? r : []).map(c => ({id: String(c.category_id), nom: String(c.category_name || "Sans catégorie").trim()}));
   }
@@ -88,9 +101,13 @@ class Xtream {
     const cle = genre + ":" + groupe;
     if (this.lots[genre + ":null"] && groupe !== null) return this.lots[genre + ":null"].filter(t => t.groupe === groupe);
     if (this.lots[cle]) return this.lots[cle];
+    if (groupe === null) return this.lots[cle] = await this.deja(genre, () => this.contenu1(genre, null), l => { this.lots[cle] = l; if (this.neuve) this.neuve(genre); });
+    return this.lots[cle] = await this.contenu1(genre, groupe);
+  }
+  async contenu1(genre, groupe) {
     const r = await this.api({tv: "get_live_streams", film: "get_vod_streams", serie: "get_series"}[genre], groupe === null ? {} : {category_id: groupe});
     if (!Array.isArray(r)) throw new Error(T("Le serveur n'a pas envoyé cette liste."));
-    return this.lots[cle] = r.filter(x => x && (x.stream_id || x.series_id)).map(x => this["lit_" + genre](x));
+    return r.filter(x => x && (x.stream_id || x.series_id)).map(x => this["lit_" + genre](x));
   }
   lit_tv(x) {
     const id = String(x.stream_id), ts = this.chemin("live", id, "ts"), hls = this.chemin("live", id, "m3u8");
@@ -101,12 +118,12 @@ class Xtream {
   }
   lit_film(x) {
     const id = String(x.stream_id), t = titreNet(x.name);
-    return {genre: "film", id, brut: x.name, nom: t.nom, an: nombre(x.year) || t.an, image: x.stream_icon || "", note: nombre(x.rating), groupe: String(x.category_id), tmdb: nombre(x.tmdb),
+    return {genre: "film", id, brut: x.name, nom: t.nom, cle: cleNom(t.nom), an: nombre(x.year) || t.an, image: x.stream_icon || "", note: nombre(x.rating), groupe: String(x.category_id), tmdb: nombre(x.tmdb),
       date: nombre(x.added), urls: [this.chemin("movie", id, x.container_extension || "mp4")]};
   }
   lit_serie(x) {
     const t = titreNet(x.name);
-    return {genre: "serie", id: String(x.series_id), brut: x.name, nom: t.nom, an: nombre(String(x.releaseDate || x.release_date || "").slice(0, 4)) || t.an, image: x.cover || "",
+    return {genre: "serie", id: String(x.series_id), brut: x.name, nom: t.nom, cle: cleNom(t.nom), an: nombre(String(x.releaseDate || x.release_date || "").slice(0, 4)) || t.an, image: x.cover || "",
       note: nombre(x.rating), groupe: String(x.category_id), tmdb: nombre(x.tmdb), date: nombre(x.last_modified)};
   }
   async details(t) {
@@ -209,7 +226,7 @@ async function source(s) {
       try { await x.ouvre(); return x; } catch (e) { /* on se rabat sur la liste */ }
     }
   }
-  const x = s.genre === "m3u" ? new M3U(s) : s.genre === "stalker" ? new Stalker(s) : new Xtream(s);
+  const x = s.genre === "m3u" ? new M3U(s) : s.genre === "stalker" ? new Stalker(s) : s.genre === "jellyfin" ? new Jellyfin(s) : new Xtream(s);
   await x.ouvre();
   return x;
 }

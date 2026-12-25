@@ -138,7 +138,7 @@ class ShowRow(QFrame):
         self.logo = QLabel()
         self.logo.setFixedSize(40, 40)
         self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        picture = window.logos.get(channel.logo) if channel.logo and window.store.settings["logos"] else None
+        picture = window.logo_of(channel)
         if picture:
             self.logo.setPixmap(picture.scaled(QSize(40, 40) * picture.devicePixelRatio(),
                                                Qt.AspectRatioMode.KeepAspectRatio,
@@ -325,10 +325,19 @@ class SportPage(QWidget):
         self.asking = False
 
     # --- Recherche dans le guide ---
+    def _now(self):
+        window = self.window
+        return window.loaded_source, id(window.channels), window.guide_shift, int(time.time() // 21600)
+
+    def look(self):
+        """Pour les alertes : cherche les rencontres sans toucher à l'écran si rien n'a changé."""
+        if self._now() != self.stamp:
+            self.open()
+
     def open(self):
         """Cherche les rencontres, si le guide ou les chaînes ont changé."""
         window = self.window
-        stamp = (window.loaded_source, id(window.channels), window.guide_shift, int(time.time() // 21600))
+        stamp = self._now()
         if stamp == self.stamp:
             return self.refresh()
         self.stamp = stamp

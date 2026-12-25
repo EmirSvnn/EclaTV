@@ -3,17 +3,17 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButton, QScrollArea,
                                QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from eclatv.i18n import comma, tr
-from eclatv import APP_NAME
-from eclatv.catalog import clean
+from eclatv import APP_NAME, motion
+from eclatv.catalog import Title, clean
 from eclatv.scenery import paint_scene
 from eclatv.theme import CORAL, LINE, MINT, RAISED, SOFT, TEXT, icon
-from eclatv.vod_view import CARD_H, ROLE, ListModel, PosterDelegate, length, round_picture
+from eclatv.vod_view import CARD_H, ROLE, ListModel, PosterDelegate, TopDelegate, length, round_picture
 
 PLAIN = Qt.TextFormat.PlainText
 
@@ -38,7 +38,7 @@ class LiveDelegate(QStyledItemDelegate):
         p.setPen(QPen(QColor(MINT), 2) if hover else Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 22 if hover else 13))
         p.drawRoundedRect(box, 16, 16)
-        logo = window.logos.get(channel.logo) if channel.logo and window.store.settings["logos"] else None
+        logo = window.logo_of(channel)
         spot = QRect(box.left() + 14, box.top() + 14, 46, 46)
         if logo:
             size = logo.deviceIndependentSize().toSize()
@@ -95,14 +95,22 @@ class Strip(QListView):
             event.ignore()
 
 
+def follow(view, point):
+    """Prévient « point » du titre que la souris survole ou que les flèches atteignent."""
+    view.entered.connect(lambda i: point(i.data(ROLE)))
+    view.selectionModel().currentChanged.connect(lambda i, _old: point(i.data(ROLE)) if i.isValid() and view.hasFocus() else None)
+
+
 class Shelf(QWidget):
-    def __init__(self, title, delegate, height, label, action, more=None):
+    def __init__(self, title, delegate, height, label, action, more=None, point=None):
         super().__init__()
         self.model = ListModel(label, self)
         self.strip = Strip(delegate, height, self.model)
         self.strip.setAccessibleName(title)
         self.strip.clicked.connect(lambda i: action(i.data(ROLE)))
         self.strip.activated.connect(lambda i: action(i.data(ROLE)))
+        if point:
+            follow(self.strip, point)
         top = QHBoxLayout()
         top.setSpacing(2)
         self.heading = QLabel(title, objectName="heading")
@@ -125,7 +133,7 @@ class Shelf(QWidget):
 
     def _slide(self, way):
         bar = self.strip.horizontalScrollBar()
-        bar.setValue(bar.value() + way * int(self.strip.width() * .8))
+        motion.slide(bar, bar.value() + way * int(self.strip.width() * .8), 420)
 
     def fill(self, rows):
         if rows != self.model.rows:
@@ -134,17 +142,22 @@ class Shelf(QWidget):
 
 
 class Hero(QWidget):
-    """Grand bandeau « à la une »."""
+    """Grand bandeau : le titre « à la une », puis celui que la souris ou le clavier désigne."""
 
-    def __init__(self, page):
+    def __init__(self, page, compact=False):
         super().__init__()
         self.page, self.items, self.place, self.infos = page, [], 0, {}
-        self.setFixedHeight(420)
+        self.compact, self.over, self.resumed = compact, None, []
+        self.setFixedHeight(196 if compact else 300)
+        self.wait = QTimer(self, singleShot=True, interval=220)      # en passant vite, rien n'est demandé
+        self.wait.timeout.connect(self._ask)
         self.label = QLabel(objectName="soft")
         self.name = QLabel(objectName="huge", wordWrap=True, textFormat=PLAIN)
+        if compact:
+            self.name.setStyleSheet("font-size: 28px;")
         self.facts = QLabel(textFormat=PLAIN)
         self.plot = QLabel(wordWrap=True, textFormat=PLAIN)
-        self.plot.setMaximumHeight(66)
+        self.plot.setMaximumHeight(44)
         self.play = QPushButton(objectName="main")
         self.play.clicked.connect(self._play)
         self.more = QPushButton(tr("Voir la fiche"))
@@ -157,16 +170,21 @@ class Hero(QWidget):
         self.dots = QHBoxLayout()
         self.dots.setSpacing(8)
         text = QVBoxLayout()
-        text.setSpacing(12)
+        text.setSpacing(6 if compact else 9)
         text.addStretch()
         for widget in (self.label, self.name, self.facts, self.plot):
             text.addWidget(widget)
-        text.addSpacing(4)
-        text.addLayout(buttons)
-        text.addSpacing(10)
-        text.addLayout(self.dots)
+        if compact:
+            self.label.hide()
+            self.play.setParent(self)
+            self.more.setParent(self)
+        else:
+            text.addSpacing(2)
+            text.addLayout(buttons)
+            text.addSpacing(4)
+            text.addLayout(self.dots)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(36, 24, 36, 26)
+        layout.setContentsMargins(26 if compact else 36, 10, 36, 12)
         layout.addLayout(text, 11)
         layout.addStretch(9)
         self.timer = QTimer(self, interval=12_000)
@@ -174,12 +192,23 @@ class Hero(QWidget):
 
     @property
     def current(self):
-        return self.items[self.place] if self.items else None
+        return self.over or (self.items[self.place] if self.items else None)
+
+    def point(self, title):
+        """Montre un titre survolé, sans le lancer ni l'ouvrir."""
+        if isinstance(title, Title) and title is not self.over:
+            self.over = title
+            self.refresh()
+            self.wait.start()
+
+    def _ask(self):
+        if self.over and self.isVisible():
+            self.page.window.ask_heroes([self.over], self, brief=True)
 
     def show_items(self, items, resumed):
         self.resumed = resumed
         if items != self.items:
-            self.items, self.place = items, 0
+            self.items, self.place, self.over = items, 0, None
             while self.dots.count():
                 gone = self.dots.takeAt(0)
                 if gone.widget():
@@ -196,12 +225,12 @@ class Hero(QWidget):
         self.refresh()
 
     def go(self, place):
-        self.place = place
+        self.place, self.over = place, None
         self.timer.start()
         self.refresh()
 
     def _turn(self):
-        if self.isVisible() and len(self.items) > 1 and not self.underMouse() \
+        if self.isVisible() and not self.over and len(self.items) > 1 and not self.underMouse() \
                 and not self.page.window.store.settings["calm"]:
             self.go((self.place + 1) % len(self.items))
 
@@ -209,12 +238,13 @@ class Hero(QWidget):
         window, title = self.page.window, self.current
         for i in range(self.dots.count()):
             if dot := self.dots.itemAt(i).widget():
-                dot.setChecked(i == self.place)
-        self.more.setVisible(bool(title))
+                dot.setChecked(i == self.place and not self.over)
+        self.more.setVisible(bool(title) and not self.compact)
         self.plot.show()
         if not title:
             ready = bool(window.loaded_source)
             self.label.setText("")
+            self.name.clear()
             self.name.setText(tr("Bienvenue dans {0}").format(APP_NAME))
             self.facts.setText(tr("Tes chaînes, tes films et tes séries au même endroit."))
             self.plot.setText(window.vod_message() if ready else
@@ -223,14 +253,26 @@ class Hero(QWidget):
             self.update()
             return
         info = self.infos.get(window.vod.key(title))
-        self.label.setText(tr("Reprendre") if title in self.resumed else
+        self.label.setText("" if self.over else tr("Reprendre") if title in self.resumed else
                            tr("Film à la une") if title.kind == "film" else tr("Série à la une"))
-        self.name.setText(info.title if info and info.title else clean(title.name)[0])
-        facts = [str((info and info.year) or title.year or "")]
+        picture = window.signs.get(info.logo) if info and info.logo else None
+        if picture:
+            tall = 58 if self.compact else 84
+            self.name.setPixmap(picture.scaled(QSize(420, tall) * self.devicePixelRatio(), Qt.AspectRatioMode.KeepAspectRatio,
+                                               Qt.TransformationMode.SmoothTransformation) if picture.height() > tall or picture.width() > 420 else picture)
+            self.name.pixmap().setDevicePixelRatio(self.devicePixelRatio())
+        else:
+            name = info.title if info and info.title else clean(title.name)[0]
+            self.name.setText(name if len(name) < 60 else name[:58].rsplit(" ", 1)[0] + "…")
+        self.name.setAccessibleName(info.title if info and info.title else clean(title.name)[0])
+        facts = [str((info and info.year) or title.year or ""), (info and info.age) or ""]
         if info and info.minutes:
             facts.append(length(info.minutes * 60))
         facts.append((info and info.genres) or title.group)
-        if info and info.imdb_note:
+        note = (info and info.tmdb_note) or title.rating
+        if self.over and note:
+            facts.insert(0, f"★ {note:.1f}".replace(".", comma()))
+        elif info and info.imdb_note:
             facts.append(f"IMDb {info.imdb_note.replace('.', comma())}")
         elif info and info.tmdb_note:
             facts.append(f"TMDB {info.tmdb_note:.1f}".replace(".", comma()))
@@ -245,7 +287,8 @@ class Hero(QWidget):
             self.play.setText(tr("Reprendre à {0}").format(length(at)) if at else tr("Lecture"))
         else:
             self.play.setText(tr("Voir les épisodes"))
-        self.more.setVisible(title.kind == "film")
+        self.more.setVisible(title.kind == "film" and not self.compact)
+        self.play.setVisible(not self.compact)
         self.update()
 
     def _play(self):
@@ -262,14 +305,15 @@ class Hero(QWidget):
         window = self.page.window
         info = self.infos.get(window.vod.key(title))
         scene = window.scenes.get(info.backdrop) if info and info.backdrop else None
-        poster = window.posters.get(title.poster) if title.poster else None
+        address = window.poster_of(title)
+        poster = window.posters.get(address) if address else None
         p = QPainter(self)
-        paint_scene(p, self.rect(), scene, poster)
+        self._scene(p, scene, poster)
         if poster and not scene:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            height = self.height() - 76
+            height = self.height() - 40
             width = height * 2 // 3
-            box = QRect(self.width() - width - 70, 34, width, height)
+            box = QRect(self.width() - width - 70, 16, width, height)
             for grow, alpha in ((14, 18), (8, 26), (3, 40)):      # ombre douce
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(0, 0, 0, alpha))
@@ -277,57 +321,117 @@ class Hero(QWidget):
             round_picture(p, box, poster, 18)
 
 
-class HomePage(QScrollArea):
+    # Le fond n'est composé qu'une fois par image, puis fondu avec le précédent.
+    layer = before = None
+    mark = ()
+    blend = 1.0
+
+    def _scene(self, p, scene, poster):
+        mark = (scene.cacheKey() if scene else 0, poster.cacheKey() if poster and not scene else 0, self.size())
+        if mark != self.mark:
+            resized = bool(self.mark) and self.mark[2] != self.size()
+            ratio = self.devicePixelRatioF()
+            layer = QPixmap(self.size() * ratio)
+            layer.setDevicePixelRatio(ratio)
+            layer.fill(Qt.GlobalColor.transparent)
+            q = QPainter(layer)
+            paint_scene(q, self.rect(), scene, poster)
+            q.end()
+            self.before, self.layer, self.mark = None if resized or motion.CALM else self.layer, layer, mark
+            self.blend = 1.0 if self.before is None else 0.0
+            if self.before is not None:
+                if self.fade is None:
+                    self.fade = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=320)
+                    self.fade.valueChanged.connect(self._blend)
+                self.fade.stop()
+                self.fade.start()
+        if self.before is not None and self.blend < 1:
+            p.setOpacity(1 - self.blend)
+            p.drawPixmap(0, 0, self.before)
+        p.setOpacity(self.blend)
+        p.drawPixmap(0, 0, self.layer)
+        p.setOpacity(1)
+
+    fade = None
+
+    def _blend(self, value):
+        self.blend = float(value)
+        if self.blend >= 1:
+            self.before = None
+        self.update()
+
+
+def under(page, hero, rows):
+    """La grande image reste en place ; les rangées défilent dessous."""
+    body = QWidget(objectName="sheet")
+    column = QVBoxLayout(body)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.addLayout(rows)
+    column.addStretch()
+    area = QScrollArea(widgetResizable=True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(body)
+    motion.Smooth(area)
+    layout = QVBoxLayout(page)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(10)
+    layout.addWidget(hero)
+    layout.addWidget(area, 1)
+    return area
+
+
+class HomePage(QWidget):
     def __init__(self, window):
-        super().__init__(widgetResizable=True)
+        super().__init__(objectName="sheet")
         self.window = window
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        body = QWidget(objectName="sheet")
-        self.setWidget(body)
         self.hero = Hero(self)
         cards = PosterDelegate(window.vod)
         name = lambda t: clean(t.name)[0]
-        shelf = lambda title: Shelf(title, cards, CARD_H + 66, name, window.open_title)
+        shelf = lambda title: Shelf(title, cards, CARD_H + 66, name, window.open_title, point=self.hero.point)
         self.resume, self.mine = shelf(tr("Reprendre")), shelf(tr("Ma liste"))
         self.films, self.series = shelf(tr("Nouveaux films")), shelf(tr("Nouvelles séries"))
+        tops = TopDelegate(window.vod)
+        top = lambda title: Shelf(title, tops, CARD_H + 66, name, window.open_title, point=self.hero.point)
+        self.top_films, self.top_series = top(tr("Top 10 des films cette semaine")), top(tr("Top 10 des séries cette semaine"))
         self.live = Shelf(tr("En ce moment"), LiveDelegate(self), 154, lambda c: c.name,
                           lambda c: window.open_channel(c))
         rows = QVBoxLayout()
         rows.setContentsMargins(36, 0, 20, 30)
         rows.setSpacing(24)
-        for part in (self.resume, self.live, self.mine, self.films, self.series):
+        self.parts = (self.resume, self.live, self.top_films, self.top_series, self.mine, self.films, self.series)
+        for part in self.parts:
             rows.addWidget(part)
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(18)
-        layout.addWidget(self.hero)
-        layout.addLayout(rows)
-        layout.addStretch()
+        self.area = under(self, self.hero, rows)
         for pictures in (window.posters, window.scenes, window.logos):
             pictures.ready.connect(self._repaint)
+        window.signs.ready.connect(self.hero.refresh)
 
     def _repaint(self):
         if self.isVisible():
             self.hero.update()
-            for part in (self.resume, self.live, self.mine, self.films, self.series):
+            for part in self.parts:
                 part.strip.viewport().update()
 
     def refresh(self):
         window = self.window
         vod, store = window.vod, window.store
         vod.compute_places()
-        titles = [t for t in window.titles if window.allowed(t.kind, t.group)]
-        resumed = vod.resumed_among(titles)[:20]
-        known = {vod.key(t): t for t in titles}
-        fresh = lambda kind: sorted((t for t in titles if t.kind == kind and t.added),
-                                    key=lambda t: -t.added)[:24] or [t for t in titles if t.kind == kind][:24]
+        mine = lambda rows: [t for t in rows if window.allowed(t.kind, t.group)]
+        known = window.known_titles()
+        resumed = mine(vod.resumed_among(known))[:20]
+        fresh = lambda kind: mine(window.newest(kind))[:24]
         films, series = fresh("film"), fresh("serie")
         self.resume.fill(resumed)
-        self.mine.fill([known[k] for k in store.my_list if k in known])
+        self.mine.fill(mine(known[k] for k in store.my_list if k in known))
         self.films.fill(films)
         self.series.fill(series)
         self.live.fill(self.channels())
+        tops = window.tops[2] if window.tops[0] == window.loaded_source else None
+        allowed = lambda rows: [t for t in rows if window.allowed(t.kind, t.group)]
+        self.top_films.fill(allowed(tops[0]) if tops else [])
+        self.top_series.fill(allowed(tops[1]) if tops else [])
+        window.ask_tops()
         # À la une : ce qu'on a commencé, puis les nouveautés les mieux notées.
         best = sorted((t for t in films[:16] + series[:12] if t.poster and t not in resumed),
                       key=lambda t: -t.rating)

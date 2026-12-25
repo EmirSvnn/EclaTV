@@ -53,7 +53,7 @@ class Channel:
 @dataclass(slots=True)
 class Source:
     name: str
-    kind: str                      # "xtream", "m3u" ou "stalker" (« username » est alors l'adresse MAC)
+    kind: str                      # "xtream", "m3u", "jellyfin" ou "stalker" (« username » est alors l'adresse MAC)
     url: str                       # serveur Xtream, lien M3U ou chemin de fichier
     username: str = ""
     password: str = ""

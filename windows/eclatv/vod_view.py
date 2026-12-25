@@ -3,15 +3,16 @@ from __future__ import annotations
 
 import re
 import time
+from collections import OrderedDict
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QRect, QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QInputDialog,
-                               QLabel, QLineEdit, QListView, QPushButton, QScrollArea,
-                               QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFrame, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QListView, QMenu, QPushButton, QScrollArea, QStackedWidget, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from eclatv.i18n import colon, comma, tr
-from eclatv import formats, theme
+from eclatv import formats, motion, theme
 from eclatv.catalog import Episode, Title, clean, marks
 from eclatv.discover import Rows
 from eclatv.models import fold
@@ -49,6 +50,30 @@ def round_picture(p: QPainter, box: QRect, pixmap, radius: int = 8) -> None:
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     p.drawPixmap(box, pixmap, QRect((size.width() - w) // 2, (size.height() - h) // 2, w, h))
     p.restore()
+
+
+_drawn: OrderedDict = OrderedDict()
+
+
+def draw_poster(p: QPainter, box: QRect, pixmap, radius: int) -> None:
+    """Comme round_picture, mais l'image déjà réduite et arrondie est gardée : le défilement ne la refait plus."""
+    ratio = p.device().devicePixelRatioF()
+    key = pixmap.cacheKey(), box.width(), box.height(), radius, ratio
+    ready = _drawn.get(key)
+    if ready is None:
+        ready = QPixmap(box.size() * ratio)
+        ready.setDevicePixelRatio(ratio)
+        ready.fill(Qt.GlobalColor.transparent)
+        q = QPainter(ready)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        round_picture(q, QRect(0, 0, box.width(), box.height()), pixmap, radius)
+        q.end()
+        _drawn[key] = ready
+        if len(_drawn) > 260:
+            _drawn.popitem(last=False)
+    else:
+        _drawn.move_to_end(key)
+    p.drawPixmap(box.topLeft(), ready)
 
 
 class ListModel(QAbstractListModel):
@@ -97,9 +122,10 @@ class PosterDelegate(QStyledItemDelegate):
             box.adjust(-3, -4, 3, 4)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        picture = self.page.posters.get(title.poster) if title.poster else None
+        address = self.page.window.poster_of(title)
+        picture = self.page.posters.get(address) if address else None
         if picture:
-            round_picture(p, box, picture, 16)
+            draw_poster(p, box, picture, 16)
         else:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(RAISED))
@@ -150,6 +176,94 @@ class PosterDelegate(QStyledItemDelegate):
                        str(x) for x in (title.year, language_tag(title.name)) if x) or title.group,
                                               Qt.TextElideMode.ElideRight, CARD_W))
         p.restore()
+
+
+class TopDelegate(PosterDelegate):
+    """Le Top 10 : un grand chiffre, puis l'affiche."""
+    ROOM = 66
+
+    def sizeHint(self, option, index):
+        return super().sizeHint(option, index) + QSize(self.ROOM, 0)
+
+    def paint(self, p, option, index):
+        number = str(index.row() + 1)
+        font = QFont(theme.DISPLAY)
+        font.setPixelSize(150 if len(number) == 1 else 112)
+        font.setWeight(QFont.Weight.Bold)
+        font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 90)
+        path = QPainterPath()
+        path.addText(option.rect.left() + 4, option.rect.top() + CARD_H, font, number)
+        active = option.state & (QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(MINT if active else SOFT), 2))
+        p.setBrush(QColor(theme.INK))
+        p.drawPath(path)
+        p.restore()
+        moved = QStyleOptionViewItem(option)
+        moved.rect = option.rect.adjusted(self.ROOM, 0, 0, 0)
+        super().paint(p, moved, index)
+
+
+class CoverDelegate(QStyledItemDelegate):
+    def __init__(self, dialog, posters):
+        super().__init__(dialog)
+        self.posters = posters
+
+    def sizeHint(self, option, index):
+        return QSize(150, 222)
+
+    def paint(self, p, option, index):
+        address, label = index.data(ROLE)
+        box = option.rect.adjusted(6, 6, -6, -6)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        picture = self.posters.get(address) if address else None
+        if picture:
+            draw_poster(p, box, picture, 12)
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(RAISED))
+            p.drawRoundedRect(box, 12, 12)
+        if label:
+            strip = QRect(box.left(), box.bottom() - 27, box.width(), 28)
+            p.fillRect(strip, QColor(0, 0, 0, 185))
+            p.setPen(QColor("#ffffff"))
+            p.drawText(strip, Qt.AlignmentFlag.AlignCenter, label)
+        if option.state & (QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver):
+            p.setPen(QPen(QColor(MINT), 3))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box, 12, 12)
+        p.restore()
+
+
+class CoverDialog(QDialog):
+    """Choisir une autre affiche parmi celles de TMDB."""
+
+    def __init__(self, parent, posters, own, addresses):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Choisir l'affiche"))
+        self.resize(820, 560)
+        self.chosen = None
+        layout = QVBoxLayout(self)
+        view = QListView(mouseTracking=True, uniformItemSizes=True)
+        view.setViewMode(QListView.ViewMode.IconMode)
+        view.setMovement(QListView.Movement.Static)
+        view.setResizeMode(QListView.ResizeMode.Adjust)
+        view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        model = ListModel(lambda row: row[1] or tr("Affiche"), self)
+        view.setModel(model)
+        view.setItemDelegate(CoverDelegate(self, posters))
+        model.show([(own, tr("Celle d'origine"))] + [(a, "") for a in addresses])
+        for signal in (view.clicked, view.activated):
+            signal.connect(self._pick)
+        posters.ready.connect(view.viewport().update)
+        motion.Smooth(view)
+        layout.addWidget(view)
+
+    def _pick(self, index):
+        self.chosen = "" if index.row() == 0 else index.data(ROLE)[0]
+        self.accept()
 
 
 class EpisodeDelegate(QStyledItemDelegate):
@@ -364,11 +478,17 @@ class Sheet(QScrollArea):
         self.load.clicked.connect(self._download)
         self.mine = QPushButton(checkable=True)
         self.mine.clicked.connect(self._mine)
+        self.saga = QPushButton(tr("La saga"))
+        self.saga.clicked.connect(self._saga_menu)
+        self.saga.hide()
+        self.films: tuple = ()
+        self.cover = QPushButton(tr("Choisir l'affiche"))
+        self.cover.clicked.connect(self._cover)
         self.seen = QPushButton(checkable=True)
         self.seen.clicked.connect(self._seen)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        for button in (self.play, self.restart, self.trailer, self.load, self.mine, self.seen):
+        for button in (self.play, self.restart, self.trailer, self.load, self.mine, self.saga, self.seen):
             buttons.addWidget(button)
         buttons.addStretch()
         self.plot = QLabel(wordWrap=True, textFormat=PLAIN)
@@ -402,6 +522,7 @@ class Sheet(QScrollArea):
         row.setSpacing(8)
         row.addWidget(self.keys)
         row.addWidget(self.fix)
+        row.addWidget(self.cover)
         row.addStretch()
         side.addLayout(row)
         side.addStretch()
@@ -441,6 +562,8 @@ class Sheet(QScrollArea):
         self.title, self.details, self.info, self.seasons = title, None, None, {}
         self.show_format(None)
         self.show_versions([])
+        self.films = ()
+        self.saga.hide()
         self.model.show([])
         self.season.blockSignals(True)
         self.season.clear()
@@ -452,6 +575,8 @@ class Sheet(QScrollArea):
     def fill(self, details=None, info=None):
         first = details is not None and self.details is None
         self.details = details or self.details
+        if info and info.saga and not (self.info and self.info.saga == info.saga):
+            self.page.window.ask_saga(self.title, info.saga)
         self.info = info or self.info
         if first and self.title.kind == "serie":
             self._fill_seasons()
@@ -475,6 +600,29 @@ class Sheet(QScrollArea):
         self.versions.setWidget(row)
         row.setAutoFillBackground(False)
         self.versions.setVisible(len(titles) > 1)
+
+    def show_saga(self, found):
+        self.films = found
+        self.saga.setVisible(len(found[2]) > 1)
+
+    def _saga_menu(self):
+        menu = QMenu(self)
+        menu.addSection(self.films[1])
+        for title in self.films[2]:
+            name, year = clean(title.name)
+            menu.addAction(f"{name}  ({title.year or year})" if title.year or year else name, lambda t=title: self.page.open(t))
+        menu.exec(self.saga.mapToGlobal(self.saga.rect().bottomLeft()))
+
+    def _cover(self):
+        own = self.title.poster or (self.info and self.info.poster) or ""
+        dialog = CoverDialog(self, self.page.posters, own, self.info.posters)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.chosen is not None:
+            covers = self.page.window.store.covers
+            covers.pop(self.key(), None)
+            if dialog.chosen:
+                covers[self.key()] = dialog.chosen
+            self.page.window.save()
+            self.refresh()
 
     def show_format(self, found):
         """Langues, taille et format lus dans la vidéo. None : on ne sait pas."""
@@ -561,6 +709,8 @@ class Sheet(QScrollArea):
         own = title.poster or (d and d.poster)
         self.picture.address = own if store.settings["poster_from"] == "source" and own else \
             (info and info.poster) or (d and d.poster) or title.poster
+        self.picture.address = store.covers.get(self.key()) or self.picture.address
+        self.cover.setVisible(bool(info and len(info.posters) > 1))
         self.picture.spare = title.poster
         self.picture.update()
         self.body.update()
@@ -701,7 +851,6 @@ class Sheet(QScrollArea):
     def _episode_menu(self, place):
         index = self.list.indexAt(place)
         if index.isValid():
-            from PySide6.QtWidgets import QMenu
             episode = index.data(ROLE)
             seen = self.page.window.store.seen(self.episode_key(episode))
             menu = QMenu(self)
@@ -844,6 +993,8 @@ class VodPage(QWidget):
     ORDERS = ((tr("Ordre de la source"), None), (tr("Ajoutés récemment"), lambda t: -t.added),
               (tr("Mieux notés"), lambda t: -t.rating), (tr("Plus récents"), lambda t: -t.year),
               (tr("De A à Z"), lambda t: fold(t.name)))
+    THEMES, SAGAS = "\0themes", "\0sagas"
+    GRIDS = (GENRES, THEMES, SAGAS)
     opened = Signal()
 
     def __init__(self, window, posters, faces):
@@ -863,7 +1014,7 @@ class VodPage(QWidget):
             self.order.addItem(label)
         self.order.currentIndexChanged.connect(self.refresh)
         self.count = QLabel(objectName="soft")
-        self.back = QPushButton(tr("‹  Tous les genres"))
+        self.back = QPushButton(tr("‹  Retour"))
         self.back.clicked.connect(self.leave_genre)
         self.back.hide()
         top.addWidget(self.back)
@@ -881,13 +1032,17 @@ class VodPage(QWidget):
         self.wall.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.wall.setModel(self.model)
         self.wall.setItemDelegate(PosterDelegate(self, wall=True))
+        motion.Smooth(self.wall)
         self.wall.clicked.connect(lambda i: self.open(i.data(ROLE)))
         self.wall.activated.connect(lambda i: self.open(i.data(ROLE)))
         self.empty = QLabel(objectName="soft", alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True)
         self.pages = QStackedWidget()
         self.pages.addWidget(self.wall)
         self.pages.addWidget(self.empty)
+        from eclatv.home_view import Hero, follow
         from eclatv.showcase import GenreGrid, Showcase
+        self.hero = Hero(self, compact=True)      # ce que l'on sait de l'affiche survolée
+        follow(self.wall, self.hero.point)
         self.showcase, self.grid = Showcase(self), GenreGrid(self)
         self.pages.addWidget(self.showcase)
         self.pages.addWidget(self.grid)
@@ -895,6 +1050,7 @@ class VodPage(QWidget):
         column = QVBoxLayout(browse)
         column.setContentsMargins(0, 0, 0, 0)
         column.addLayout(top)
+        column.addWidget(self.hero)
         column.addWidget(self.pages, 1)
         self.sheet = Sheet(self)
         self.stack = QStackedWidget()
@@ -910,6 +1066,8 @@ class VodPage(QWidget):
         faces.ready.connect(self.person.photo.update)
         posters.ready.connect(self.person.wall.viewport().update)
         window.scenes.ready.connect(self.sheet.body.update)
+        window.scenes.ready.connect(self.hero.update)
+        window.signs.ready.connect(self.hero.refresh)
 
     def _repaint(self):
         self.wall.viewport().update()
@@ -939,7 +1097,7 @@ class VodPage(QWidget):
             self.search.blockSignals(False)
         self.kind, self.titles = kind, titles
         self.search.setPlaceholderText(tr("Rechercher un film") if kind == "film" else tr("Rechercher une série"))
-        self.keys = {t.id: fold(f"{t.name} {t.group}") for t in titles}
+        self.keys = None                          # préparé à la première recherche
         self.stack.setCurrentIndex(0)
         if prepare:
             prepare()
@@ -948,20 +1106,22 @@ class VodPage(QWidget):
     def show_rows(self, rows):
         """Les rangées de l'accueil viennent d'être calculées ou complétées."""
         self.rows = rows
-        if self.view in (self.HOME, self.TRENDS, self.BEST, self.YEAR, self.GENRES):
+        if self.view in (self.HOME, self.TRENDS, self.BEST, self.YEAR, *self.GRIDS):
             self.refresh()
 
     def open_genre(self, card):
+        view = self.SAGAS if len(card) > 3 else self.THEMES if isinstance(card[0], str) else self.GENRES
+        self.window.pick_category(view)
         self.genre = card
-        self.window.pick_category(self.GENRES)
         self.refresh()
-        self.window.ask_genre(card[0])
+        if view != self.SAGAS:
+            self.window.ask_genre(card[0])
 
     def fill_genre(self, number, titles):
         if self.genre and self.genre[0] == number:
             own = {t.id for t in titles}
             self.genre = (number, self.genre[1], titles + [t for t in self.genre[2] if t.id not in own])
-            if self.view == self.GENRES:
+            if self.view in self.GRIDS:
                 self.refresh()
 
     def leave_genre(self):
@@ -974,15 +1134,15 @@ class VodPage(QWidget):
         return rows
 
     def resumed(self):
-        return self.resumed_among(self.titles)
+        known = self.window.known_titles()
+        return [t for t in self.resumed_among(known) if t.kind == self.kind and self.window.allowed(t.kind, t.group)]
 
-    def resumed_among(self, titles):
+    def resumed_among(self, known):
         """Titres commencés, du plus récent au plus ancien."""
         latest: dict[str, tuple] = {}
         for key, saved in self.window.store.progress.items():
             owner = saved.get("s") or key
             latest[owner] = max(latest.get(owner, (0, False)), (saved["t"], bool(saved["seen"])))
-        known = {self.key(t): t for t in titles}
         found = [(at, k) for k, (at, seen) in latest.items()
                  if k in known and (known[k].kind == "serie" or not seen)]
         return [known[k] for _, k in sorted(found, reverse=True)]
@@ -990,10 +1150,10 @@ class VodPage(QWidget):
     def refresh(self):
         self.compute_places()
         words = fold(self.search.text()).split()
-        page = {self.HOME: self.showcase, self.GENRES: self.grid}.get(self.view)
-        if self.genre and self.view == self.GENRES:
+        page = self.showcase if self.view == self.HOME else self.grid if self.view in self.GRIDS else None
+        if self.genre and self.view in self.GRIDS:
             page = None
-        self.back.setVisible(self.view == self.GENRES and bool(self.genre) and not words)
+        self.back.setVisible(self.view in self.GRIDS and bool(self.genre) and not words)
         plain = page is None or bool(words) or not self.titles
         self.order.setVisible(plain)
         self.count.setVisible(plain)
@@ -1001,26 +1161,34 @@ class VodPage(QWidget):
             if page is self.showcase:
                 page.refresh()
             else:
-                from eclatv.showcase import genre_cards
-                page.model().show(genre_cards(self))
+                from eclatv.showcase import grid_cards
+                cards = grid_cards(self)
+                page.model().show(cards or [])
+                if not cards:
+                    self.empty.setText(tr("Recherche des sagas dans ta source…") if self.rows.sagas is None and self.window.store.tmdb_key
+                                       else tr("Rien à montrer ici pour l'instant."))
+                    page = self.empty
+            self.hero.hide()
             self.pages.setCurrentWidget(page)
             return
         if self.view == self.MINE:
-            known = {self.key(t): t for t in self.titles}
-            rows = [known[k] for k in self.window.store.my_list if k in known]
+            known = self.window.known_titles()
+            rows = [t for k in self.window.store.my_list if (t := known.get(k)) and t.kind == self.kind and self.window.allowed(t.kind, t.group)]
         elif self.view == self.RESUME:
             rows = self.resumed()
         elif self.view == self.NEW:
             rows = sorted((t for t in self.titles if t.added), key=lambda t: -t.added)[:200]
         elif self.view in (self.TRENDS, self.BEST, self.YEAR):
             rows = {self.TRENDS: self.rows.trending, self.BEST: self.rows.best, self.YEAR: self.rows.year}[self.view]
-        elif self.view == self.GENRES and self.genre and not words:
+        elif self.view in self.GRIDS and self.genre and not words:
             rows = self.genre[2]
-        elif self.view in (self.ALL, self.HOME, self.GENRES):
+        elif self.view in (self.ALL, self.HOME, *self.GRIDS):
             rows = self.titles
         else:
             rows = [t for t in self.titles if t.group == self.view]
         if words:
+            if self.keys is None:
+                self.keys = {t.id: fold(f"{t.name} {t.group}") for t in self.titles}
             rows = [t for t in rows if all(w in self.keys[t.id] for w in words)]
         if self.window.store.settings["hide_seen"] and self.view not in (self.MINE, self.RESUME):
             rows = self.unseen(rows)
@@ -1031,8 +1199,11 @@ class VodPage(QWidget):
         self.wall.scrollToTop()
         many = "s" if len(rows) > 1 else ""
         self.count.setText(tr("{0} film{1}").format(len(rows), many) if self.kind == "film" else tr("{0} série{1}").format(len(rows), many))
+        self.hero.setVisible(bool(rows))
         if rows:
             self.pages.setCurrentWidget(self.wall)
+            if self.hero.over not in rows[:3000]:
+                self.hero.point(rows[0])
             return
         if words:
             text = tr("Rien à ce nom dans cette catégorie.")

@@ -1,4 +1,4 @@
-# EclaTV pour Android TV (1.5.0)
+# EclaTV pour Android TV (1.7.0)
 
 - `src/` : la partie Android (écran, lecteur vidéo, télécommande, page pour le téléphone).
 - `assets/` : l'interface. `donnees.js` lit les sources, `listes.js` dessine les listes, `services.js` les fiches, scores,

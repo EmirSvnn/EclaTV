@@ -9,7 +9,9 @@
 > [!IMPORTANT]
 > **EclaTV ne fournit aucune chaîne, aucun film et aucun abonnement.** C'est un lecteur vide : tu y ajoutes tes propres sources, celles auxquelles tu as droit.
 
-<img src="images/pub-films.png" alt="Fiche d'un film : notes, acteurs, langues, qualité et choix de la version">
+<img src="images/pub-films.png" alt="Fiche d'un film : note et résumé dès le survol, puis notes, acteurs, langues, qualité et choix de la version">
+
+<img src="images/pub-themes.png" alt="Top 10 de la semaine, sagas et thèmes du jour, avec les titres de ta source">
 
 <img src="images/pub-sport.png" alt="Onglet Sport : les rencontres du jour et les chaînes qui les diffusent">
 
@@ -22,8 +24,11 @@
 | | |
 |---|---|
 | **Tes sources** | Codes Xtream, listes M3U et portails Stalker |
+| **Tes propres vidéos** | Celles de ton PC, avec [Jellyfin](https://jellyfin.org) (gratuit), sans perte de qualité |
 | **Toute la famille** | Un profil chacun, un profil enfant et un code parental |
 | **Plusieurs chaînes à la fois** | Jusqu'à quatre sur le même écran, sur PC |
+| **Passer l'intro** | Tu règles le saut une fois, c'est retenu pour toute la série |
+| **Alerte de match** | Dix minutes avant, pour les équipes que tu suis |
 | **Sous-titres** | Cherchés en ligne, et calés sur une phrase s'ils sont en retard |
 | **Süper Lig** | Le calendrier de la saison, sans les scores |
 | **Trois langues** | Français, English, Türkçe |
@@ -38,9 +43,9 @@
 2. Ouvre-le et tape ce code : **`1561433`**
 3. Accepte l'installation quand la télé le demande.
 
-## Les clés gratuites
+## Affiches, notes, scores et sous-titres
 
-Tes chaînes, tes films et tes séries marchent sans rien de plus. Pour le reste, chaque service donne une clé gratuite, à coller dans les Réglages.
+Tout est prêt : il n'y a rien à configurer. Ces services limitent le nombre de demandes par jour, partagé entre tous les utilisateurs. Si les notes ou les sous-titres manquent, mets ta propre clé gratuite dans les Réglages.
 
 | Service | Ce qu'il ajoute |
 |---|---|
@@ -48,6 +53,8 @@ Tes chaînes, tes films et tes séries marchent sans rien de plus. Pour le reste
 | [OMDb](https://www.omdbapi.com) | Notes IMDb et Rotten Tomatoes |
 | [football-data.org](https://www.football-data.org) | Scores et classements |
 | [OpenSubtitles](https://www.opensubtitles.com) | Sous-titres en ligne |
+
+Logos de secours : [iptv-org](https://github.com/iptv-org/database) (domaine public). Films primés : [Wikidata](https://www.wikidata.org) (CC0).
 
 ## Ta vie privée
 

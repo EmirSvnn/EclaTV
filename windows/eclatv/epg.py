@@ -90,6 +90,8 @@ def guide_addresses(source: Source) -> list[str]:
         return [source.guide_url]
     if source.kind == "stalker":
         return [PORTAL]
+    if source.kind == "jellyfin":
+        return []
     if source.kind == "xtream":
         query = urlencode({"username": source.username, "password": source.password})
         return [f"{source.url}/xmltv.php?{query}"]

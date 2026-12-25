@@ -393,6 +393,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Demande à toute la maison où est Jellyfin ; la réponse arrive par l'événement « jellyfin ». */
+        @JavascriptInterface
+        public void chercheJellyfin() {
+            new Thread("jellyfin") {
+                @Override
+                public void run() { tell("jellyfin", Jellyfin.search(2000)); }
+            }.start();
+        }
+
         @JavascriptInterface
         public String telephone() {
             closePhone();

@@ -3,15 +3,16 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButton, QScrollArea, QStyle,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButton, QStyle,
                                QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from eclatv.i18n import tr
+from eclatv import extras
 from eclatv.discover import GENRES
-from eclatv.home_view import Hero, Shelf
+from eclatv.home_view import Hero, Shelf, under
 from eclatv.scenery import blurred
 from eclatv.theme import MINT
-from eclatv.vod_view import CARD_H, ROLE, ListModel, PosterDelegate, clean, round_picture
+from eclatv.vod_view import CARD_H, ROLE, ListModel, PosterDelegate, TopDelegate, clean, round_picture
 
 
 class GenreDelegate(QStyledItemDelegate):
@@ -25,7 +26,9 @@ class GenreDelegate(QStyledItemDelegate):
         return QSize(232, 124)
 
     def paint(self, p, option, index):
-        _, name, titles = index.data(ROLE)
+        name, titles = index.data(ROLE)[1:3]
+        if len(index.data(ROLE)) > 3:                       # une saga
+            name = f"{name}\n" + tr("{0} films").format(len(titles))
         box = option.rect.adjusted(2, 4, -14, -8)
         active = option.state & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected)
         poster = next((q for t in titles[:6] if t.poster and (q := self.page.window.posters.get(t.poster))), None)
@@ -77,21 +80,28 @@ def genre_cards(vod) -> list:
             if rows.genres.get(number) or vod.window.store.tmdb_key]
 
 
-class Showcase(QScrollArea):
+def theme_cards(vod) -> list:
+    known = {number: titles for number, _, titles in vod.rows.daily}
+    return [(f"t:{t['id']}", tr(t["nom"]), known.get(f"t:{t['id']}", [])) for t in extras.themes(vod.kind)] if vod.window.store.tmdb_key else []
+
+
+def grid_cards(vod) -> list:
+    return {vod.THEMES: theme_cards, vod.SAGAS: lambda v: v.rows.sagas or []}.get(vod.view, genre_cards)(vod)
+
+
+class Showcase(QWidget):
     def __init__(self, vod):
-        super().__init__(widgetResizable=True)
+        super().__init__(objectName="sheet")
         self.vod, self.window = vod, vod.window
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        body = QWidget(objectName="sheet")
-        self.setWidget(body)
         self.hero = Hero(self)
-        self.hero.setFixedHeight(380)
         cards, name = PosterDelegate(vod), lambda t: clean(t.name)[0]
 
         def shelf(title, view):
-            return Shelf(title, cards, CARD_H + 66, name, vod.open, lambda: vod.window.pick_category(view))
+            return Shelf(title, cards, CARD_H + 66, name, vod.open, lambda: vod.window.pick_category(view), self.hero.point)
         self.resume = shelf(tr("Reprendre"), vod.RESUME)
+        self.top = Shelf(tr("Top 10 cette semaine"), TopDelegate(vod), CARD_H + 66, name, vod.open, None, self.hero.point)
+        self.themes = Shelf(tr("Thèmes"), GenreDelegate(vod), 128, lambda g: g[1], vod.open_genre, lambda: vod.window.pick_category(vod.THEMES))
+        self.daily = [Shelf("", cards, CARD_H + 66, name, vod.open, None, self.hero.point) for _ in range(3)]
         self.trending = shelf(tr("En tendance cette semaine"), vod.TRENDS)
         self.best, self.year = shelf(tr("Les mieux notés"), vod.BEST), shelf(tr("Sortis cette année"), vod.YEAR)
         self.genres = Shelf(tr("Genres"), GenreDelegate(vod), 128, lambda g: g[1], vod.open_genre,
@@ -107,7 +117,7 @@ class Showcase(QScrollArea):
         line.addWidget(self.button)
         self.source = QLabel(tr("Classements : TMDB. This product uses the TMDB API but is not endorsed or certified "
                              "by TMDB."), objectName="soft", wordWrap=True)
-        self.parts = (self.resume, self.trending, self.best, self.year, self.genres, self.fresh, self.mine)
+        self.parts = (self.resume, self.top, self.trending, self.best, self.year, self.genres, self.themes, *self.daily, self.fresh, self.mine)
         rows = QVBoxLayout()
         rows.setContentsMargins(36, 0, 20, 30)
         rows.setSpacing(24)
@@ -116,12 +126,8 @@ class Showcase(QScrollArea):
             if part is self.best:
                 rows.addWidget(self.offer)
         rows.addWidget(self.source)
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(18)
-        layout.addWidget(self.hero)
-        layout.addLayout(rows)
-        layout.addStretch()
+        self.area = under(self, self.hero, rows)
+        self.window.signs.ready.connect(self.hero.refresh)
         for pictures in (self.window.posters, self.window.scenes):
             pictures.ready.connect(self._repaint)
 
@@ -150,13 +156,21 @@ class Showcase(QScrollArea):
         resumed = vod.resumed()[:20]
         self.year.heading.setText(tr("Sortis cette année") if film else tr("Nouvelles cette année"))
         self.resume.fill(resumed)
-        self.trending.fill(keep(rows.trending)[:40])
+        self.top.fill(rows.trending[:10])
+        self.trending.fill(keep(rows.trending[10:])[:40])
+        self.themes.fill(theme_cards(vod))
+        for place, part in enumerate(self.daily):
+            known = rows.daily[place] if place < len(rows.daily) else None
+            if known:
+                part.heading.setText(tr(known[1]))
+                part.strip.setAccessibleName(tr(known[1]))
+            part.fill(keep(known[2]) if known else [])
         self.best.fill(keep(rows.best)[:40])
         self.year.fill(keep(rows.year)[:40])
         self.fresh.fill(keep(rows.fresh)[:40])
         self.genres.fill(genre_cards(vod))
-        known = {vod.key(t): t for t in vod.titles}
-        self.mine.fill([known[k] for k in self.window.store.my_list if k in known])
+        known = self.window.known_titles()
+        self.mine.fill([t for k in self.window.store.my_list if (t := known.get(k)) and t.kind == vod.kind and self.window.allowed(t.kind, t.group)])
         self._offer()
         self.source.setVisible(rows.online)
         pool = keep(rows.trending) or sorted(keep(rows.year)[:20], key=lambda t: -t.rating) or keep(rows.best)

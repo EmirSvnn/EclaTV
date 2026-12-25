@@ -23,7 +23,7 @@ function joueReplay(t, v, p, de) {
   lance({live: false, replay: {t, v, p}, base: base1, t, v, urls: S.replay(v, debut, p.a - R.decalage * 60), agent: v.agent || "", nom: p.nom, sous: t.nom, place: base1, duree: p.a - p.de, pistes: l ? l.pistes : [], vusEssais: l ? l.vusEssais : 0});
 }
 function lance(l) {
-  if (R.lecteur === "vlc" && !/^stalker:/.test(l.urls[0])) {
+  if (R.lecteur === "vlc" && !/^(stalker|jellyfin):/.test(l.urls[0])) {
     if (Natif.vlc(l.urls[l.urls.length - 1], l.nom, l.place)) return;
     avis("VLC n'est pas installé sur la télé : lecteur intégré utilisé.");
   }
@@ -36,14 +36,14 @@ function lance(l) {
   Natif.image(l.format); Natif.voix(R.voix);
   demarre();
 }
-function libere(l) { if (l.garde) { Natif.finGarde(); l.garde = null; } $("soustitre").textContent = ""; }
+function libere(l) { $("passe").hidden = true; if (l.garde) { Natif.finGarde(); l.garde = null; } $("soustitre").textContent = ""; }
 async function demarre() {
   const l = enLecture, n = l.numero = (l.numero || 0) + 1;
   l.tour = -1; l.etat = "ouverture";
   dessineLecteur(true);
   clearTimeout(veille);
   let u = l.urls[l.essai % l.urls.length];
-  if (/^stalker:/.test(u)) { Natif.arreter(); try { u = await S.resout(u); } catch (e) { if (enLecture === l && l.numero === n) rate(e.message); return; } if (enLecture !== l || l.numero !== n) return; }
+  if (/^(stalker|jellyfin):/.test(u)) { Natif.arreter(); try { u = await S.resout(u); } catch (e) { if (enLecture === l && l.numero === n) rate(e.message); return; } if (enLecture !== l || l.numero !== n) return; }
   l.adresse = u;
   Natif.lire(u, l.agent, l.live || l.replay ? 0 : l.place, l.live);
   veille = setTimeout(() => { if (enLecture === l && l.etat === "ouverture") rate("lent"); }, 25000);
@@ -108,11 +108,11 @@ async function pauseDirect() {
   }
   if (l.etat !== "lecture") return;
   if (!R.pause) return avis("La pause du direct est coupée dans les Réglages.");
-  let u = l.urls.find(x => /\.ts(\?|$)/.test(x)) || (/^stalker:/.test(l.urls[0]) ? l.urls[0] : /m3u8/.test(l.urls[0]) ? "" : l.urls[0]);
+  let u = l.urls.find(x => /\.ts(\?|$)/.test(x)) || (/^(stalker|jellyfin):/.test(l.urls[0]) ? l.urls[0] : /m3u8/.test(l.urls[0]) ? "" : l.urls[0]);
   if (!u) return avis("Cette chaîne ne peut pas être mise en pause.");
   l.etat = "pause"; l.garde = {etat: "pause", moment: Date.now()};
   dessineLecteur(true);
-  try { u = /^stalker:/.test(u) ? await S.resout(u) : u; } catch (e) { u = ""; }
+  try { u = /^(stalker|jellyfin):/.test(u) ? await S.resout(u) : u; } catch (e) { u = ""; }
   if (enLecture !== l || !l.garde) return;
   if (!u || !Natif.garde(u, l.agent)) { l.garde = null; avis("Il n'y a pas assez de place sur la télé pour la pause."); demarre(); }
 }
@@ -165,7 +165,7 @@ function montreVoyant(d) {
   const v = $("voyant"), ok = ms => ms < 0 ? ["Ne répond pas", "non"] : [T("Répond en {0} ms", ms), ms < 180 ? "oui" : "moyen"]; v.textContent = ""; v.hidden = false;
   l.coupures = l.coupures.filter(x => Date.now() - x < 120000);
   const c = l.coupures.length, lignes = [["Internet", ...ok(d.internet)]]; if (d.serveur > -2) lignes.push(["Serveur", ...ok(d.serveur)]);
-  lignes.push(["Flux", c ? T("{0} coupures en 2 min", c) : l.taille ? l.taille + "p" : T("En lecture"), c > 2 ? "non" : c ? "moyen" : "oui"]);
+  lignes.push(["Flux", c ? T("{0} coupures en 2 min", c) : l.taille ? image4K({l: l.large || 0, h: l.taille}) : T("En lecture"), c > 2 ? "non" : c ? "moyen" : "oui"]);
   lignes.forEach(x => { const e = el("div", "l"); e.appendChild(el("i", x[2])); e.appendChild(el("b", "", x[0])); e.appendChild(el("span", "doux", x[1])); v.appendChild(e); });
   const mal = d.internet < 0 ? "Internet ne répond pas" : d.serveur === -1 ? "Le serveur de ta source ne répond pas" : c > 2 ? "Le flux est instable" : c ? "Quelques coupures" : "Tout va bien";
   v.appendChild(el("div", "verdict " + (mal === "Tout va bien" ? "oui" : "moyen"), mal));
@@ -211,7 +211,7 @@ function dessineLecteur(forcer) {
   if (l.replay) liste.push(["Revenir au direct", () => direct(l.t, l.v, l.rangs)]);
   if (l.live) liste.push([favoris[cleTitre(l.t)] ? "Favori ★" : "Favori ☆", () => { favori(l.t); dessineLecteur(true); }]);
   if (l.live && versions(l.t).length > 1) liste.push([qualite(l.v.nom).nom, () => choix("Qualité", l.t.versions.map(v => [v.nom, () => direct(l.t, v, l.rangs)]), l.t.versions.indexOf(l.v))]);
-  if (l.e && l.place < 600 && R.intro) liste.push(["Passer l'intro", () => { l.vise = Math.min((l.duree || 1e6) - 5, instant(l) + R.intro); envoieSaut(l); }]);
+  if (l.e && l.place < 600 && R.intro) liste.push(["Passer l'intro", passeIntro]);
   if (son.length > 1) liste.push(["Son", () => choix("Langue du son", son.map((x, i) => [langue(x, i), () => { Natif.piste(x.numero, "son"); son.forEach(y => { y.choisie = y === x; }); }]))]);
   liste.push([R.voix ? "Voix claires ✓" : "Voix claires", () => { regleVoix(R.voix ? 0 : 1); dessineLecteur(true); }]);
   if (txt.length || l.cle) liste.push(["Sous-titres", () => menuSous(l, txt)]);
@@ -270,7 +270,7 @@ function avancement() {
 function bascule() { const l = enLecture; if (l.live) return pauseDirect(); if (l.etat === "lecture") Natif.pause(true); else if (l.etat === "pause") Natif.pause(false); }
 let minuteurSaut = 0;
 function envoieSaut(l) {
-  const v = l.vise; l.place = v; l.vise = undefined; l.sourd = Date.now() + 1500; l.placeQuand = 0;
+  const v = l.vise; apprendIntro(l, v); l.place = v; l.vise = undefined; l.sourd = Date.now() + 1500; l.placeQuand = 0;
   if (l.replay) joueReplay(l.replay.t, l.replay.v, l.replay.p, v); else Natif.aller(v);
   avancement();
 }
@@ -303,6 +303,7 @@ function toucheLecteur(t) {
   if (t === "retour") { if (l.bas && l.etat === "lecture") { l.bas = false; return dessineLecteur(); } return arrete(); }
   const glisse = !l.live || !!l.garde;
   if (!l.bas) {
+    if (t === "ok" && !$("passe").hidden) return passeIntro();
     if (l.live && !l.garde && (t === "haut" || t === "bas")) return zappe(t === "haut" ? -1 : 1);
     l.surBarre = glisse;
     if (glisse && (t === "gauche" || t === "droite")) return saute(t === "gauche" ? -1 : 1);
@@ -345,6 +346,7 @@ function evenementLecteur(nom, d) {
     if (Date.now() - (l.quand || 0) > 20000) { if (l.live) l.essai = 0; l.vusEssais = 0; }      // tient bien : une coupure aura de nouveau tous ses essais
     if (l.live && l.programmes && l.programmes[0] && l.programmes[0].a * 1000 < Date.now()) { l.programmes.shift(); if (l.bas) dessineLecteur(); }
     if (Date.now() - (l.garde1 || 0) > 15000) { l.garde1 = Date.now(); memorise(); }
+    if (l.e) guetteIntro(l);
     avancement();
   } else if (nom === "erreur") {
     if (l.replay && l.place > l.base + 10 && (l.vusEssais || 0) < 3) { l.vusEssais = (l.vusEssais || 0) + 1; return joueReplay(l.replay.t, l.replay.v, l.replay.p, l.place); }

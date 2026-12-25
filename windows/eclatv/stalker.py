@@ -218,6 +218,9 @@ def load(source: Source) -> list[Channel]:
 def resolver(find):
     """« find » donne la source d'après son numéro. Le résultat change une adresse interne en vraie adresse."""
     def resolve(url: str) -> str:
+        if url.startswith("jellyfin://"):
+            from eclatv import jellyfin
+            return jellyfin.resolve(find, url)
         if not url.startswith(f"{SCHEME}://"):
             return url
         parts = urlsplit(url)

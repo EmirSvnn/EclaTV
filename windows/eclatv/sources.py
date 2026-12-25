@@ -334,6 +334,9 @@ def load(source: Source) -> tuple[list[Channel], int]:
     elif source.kind == "stalker":
         from eclatv import stalker
         channels = stalker.load(source)
+    elif source.kind == "jellyfin":
+        from eclatv import jellyfin
+        channels, skipped = jellyfin.load(source)
     else:
         text = read_list(source)
         channels, skipped = parse_m3u(text)

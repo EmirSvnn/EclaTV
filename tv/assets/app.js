@@ -10,22 +10,24 @@ const ICONES = {
   videos: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>', cherche: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>',
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
-const DEFAUTS = {langue: "auto", ambiance: "eclat", calme: false, depart: "accueil", lecteur: "integre", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
-  saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, majAuto: true, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
+const DEFAUTS = {langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
+  saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
 const R = Object.assign({}, DEFAUTS, garde.lit("reglages", {}));
+if (!garde.lit("graphite", false)) { if (R.ambiance === "eclat") { R.ambiance = "graphite"; garde.ecrit("reglages", R); } garde.ecrit("graphite", true); }      // devient l'ambiance d'origine, une seule fois
 let sources = garde.lit("sources", []), courante = garde.lit("courante", ""), S = null, panne = "";
 let profils = garde.lit("profils", [{id: "", nom: "Principal", enfant: false}]), profil = profils[0], codeParental = garde.lit("code", ""), ouvert = false, qui = false;
 let favoris = {}, reprises = {}, masques = {};
 const cleTitre = t => t.genre + ":" + t.id;
 const place0 = nom => nom + ":" + courante + (profil.id ? ":" + profil.id : "");
 const range = {favoris() { garde.ecrit(place0("favoris"), favoris); }, reprises() { garde.ecrit(place0("reprises"), reprises); }, masques() { garde.ecrit(place0("masques"), masques); }};
-function charge() { favoris = garde.lit(place0("favoris"), {}); reprises = garde.lit(place0("reprises"), {}); masques = garde.lit(place0("masques"), {}); }
+function charge() { favoris = garde.lit(place0("favoris"), {}); reprises = garde.lit(place0("reprises"), {}); masques = garde.lit(place0("masques"), {}); affiches1 = garde.lit(place0("affiches"), {}); }
 
 function habille() {
-  const a = MOTS.AMBIANCES[R.ambiance] || MOTS.AMBIANCES.eclat, s = document.documentElement.style;
+  const a = MOTS.AMBIANCES[R.ambiance] || MOTS.AMBIANCES.graphite, s = document.documentElement.style;
   ["fond", "bas", "lueur", "panneau", "relief", "trait", "texte", "doux", "accent", "sur", "halo"].forEach((n, i) => s.setProperty("--" + n, a[i + 1]));
   s.setProperty("--sous", R.soustaille + "rem");
   s.setProperty("--sousfond", R.sousfond ? "rgba(0,0,0,.6)" : "transparent");
+  document.documentElement.classList.toggle("fixe", !R.anim);
 }
 habille();
 
@@ -34,14 +36,23 @@ let ecran = null, zone = null, menu = null, dialogue = null, essai = 0;
 const RIEN = {actif() {}, bouge() { return true; }};
 function vise(z) {
   if (!z || (z.objets && !z.objets.length)) return false;
-  if (zone) zone.actif(false);
-  zone = z;
+  const avant = zone; zone = z;
+  if (avant && avant !== z) avant.actif(false);
+  if (z !== menu && ecran && !dialogue) ecran.derniere = z;
   z.actif(true);
   return true;
 }
 function image(u) { try { u = decodeURI(u); } catch (e) { /* déjà propre */ } return `url("${encodeURI(u).replace(/["()\\]/g, m => "%" + m.charCodeAt(0).toString(16))}")`; }
 function peint(e, u) { if (u) e.style.backgroundImage = image(u); }
-function fond(u) { const f = $("fond"); f.classList.toggle("scene", !!u); f.style.backgroundImage = u ? image(u) : ""; }
+let fondVu = "", couche = 0;
+/* Deux couches : la nouvelle image apparaît pendant que l'ancienne s'efface. */
+function fond(u) {
+  u = u || ""; if (u === fondVu) return; fondVu = u;
+  const l = [$("scene0"), $("scene1")]; l[couche].className = "";
+  if (u) { couche = 1 - couche; l[couche].style.backgroundImage = image(u); l[couche].className = "vue"; }
+  $("fond").classList.toggle("scene", !!u);
+}
+function entree(e, dy) { if (R.anim && e.animate) e.animate([{opacity: 0, transform: `translateY(${dy === undefined ? .8 : dy}rem)`}, {opacity: 1, transform: "none"}], {duration: 190, easing: "ease-out"}); }
 let minuteurAvis = 0;
 function avis(texte) { const a = $("avis"); a.textContent = T(texte); a.hidden = false; clearTimeout(minuteurAvis); minuteurAvis = setTimeout(() => { a.hidden = true; }, 4500); }
 function message(texte, x, y) { const m = el("div", "vide", texte); m.style.left = (x || 0) + "rem"; m.style.top = (y || 6) + "rem"; $("ecran").appendChild(m); return m; }
@@ -53,20 +64,39 @@ function boutons(parent, x, y, liste, l, large) {
   b.montre(liste, 0);
   return b;
 }
+/* La barre du haut : les onglets au milieu, les outils à droite. Même contrat qu'une Liste. */
+const OUTILS = ["videos", "cherche", "reglages"];
 function faitMenu() {
-  menu = new Liste({parent: $("entrees"), x: 0, y: 0, l: 10, h: 46, cl: 10, ch: 5.05, espace: .35,
-    dessine(c, o) { c.className += " entree" + (ecran && ecran.nom === o[0] ? " ici" : ""); c.innerHTML = `<svg viewBox="0 0 24 24">${ICONES[o[0]]}</svg>`; c.appendChild(document.createTextNode(T(o[1]))); },
-    ok(o) { va(o[0]); }, clic(l) { vise(l); }});
-  menu.montre(ENTREES, 0);
+  menu = {e: $("menu"), objets: ENTREES, i: 0, actuel: 0, get objet() { return this.objets[this.i]; }, ok(o) { if (o[0] === "profil") return quiRegarde(); va(o[0]); },
+    actif(oui) { this.e.classList.toggle("actif", oui); if (!oui) this.i = this.actuel; this.suit(); },
+    bouge(t) { const i = this.i + (t === "gauche" ? -1 : t === "droite" ? 1 : 0); if (i === this.i) return false; if (this.objets[i]) { this.i = i; this.suit(); } return true; },
+    suit() { this.cases.forEach((c, i) => { c.classList.toggle("choisi", i === this.i && zone === this); c.classList.toggle("ici", i === this.actuel); }); },
+    redessine() {
+      this.objets = ENTREES.concat(profils.length > 1 ? [["profil", profil.nom]] : []);
+      $("onglets").textContent = $("boutons").textContent = "";
+      this.cases = this.objets.map((o, i) => {
+        const outil = OUTILS.indexOf(o[0]) >= 0, c = el("div", "onglet" + (outil ? " outil" : ""));
+        if (outil) { c.innerHTML = `<svg viewBox="0 0 24 24">${ICONES[o[0]]}</svg>`; c.setAttribute("aria-label", T(o[1])); c.appendChild(el("span", "bulle", o[1])); }
+        else if (o[0] === "profil") { c.className += " outil"; const r = el("div", "tete", o[1].slice(0, 1).toUpperCase()); r.style.background = COULEURS[Math.max(0, profils.indexOf(profil)) % COULEURS.length]; c.appendChild(r); }
+        else c.textContent = T(o[1]);
+        c.onclick = () => { vise(this); this.i = i; this.suit(); this.ok(o); };
+        $(outil || o[0] === "profil" ? "boutons" : "onglets").appendChild(c);
+        return c;
+      });
+      this.suit();
+    }};
+  menu.redessine();
+  const h = () => { $("horloge").textContent = heure(Date.now() / 1000); }; h(); setInterval(h, 10000);
 }
 function va(nom) {
   if (nom === "reglages" && profil.enfant && !ouvert) return demandeCode(() => { ouvert = true; va(nom); });
   const mien = ++essai;
   if (ecran && ecran.quitte) ecran.quitte();
   fond("");
-  $("ecran").textContent = "";
+  $("ecran").textContent = ""; $("ecran").className = ["accueil", "film", "serie", "cherche"].indexOf(nom) >= 0 ? "large" : ""; $("menu").hidden = false;
+  if (!ecran || ecran.nom !== nom) entree($("ecran"), 0);
   ecran = {nom};
-  menu.i = Math.max(0, ENTREES.findIndex(e => e[0] === nom));
+  menu.i = menu.actuel = Math.max(0, ENTREES.findIndex(e => e[0] === nom));
   menu.redessine();
   vise(menu);
   if (nom !== "reglages" && nom !== "videos") {
@@ -77,29 +107,37 @@ function va(nom) {
 }
 const encore = mien => mien === essai;
 function bienvenue() {
-  titre("Bienvenue dans EclaTV");
-  message("EclaTV est un lecteur vide : ajoute la source donnée par ton fournisseur.", 0, 5);
-  vise(boutons($("ecran"), 0, 10, [["Ajouter une source", ajoute]]));
+  titre("Bienvenue dans EclaTV").style.marginTop = "6.4rem";
+  message("EclaTV est un lecteur vide : ajoute la source donnée par ton fournisseur, ou ton propre Jellyfin.", 0, 10.6);
+  vise(boutons($("ecran"), 0, 16, [["Ajouter une source", ajoute]]));
 }
 function attendSource() {
   message(panne || "Connexion à ta source…", 0, 5);
   if (panne) vise(boutons($("ecran"), 0, 12, [["Réessayer", () => ouvre(courante)], ["Voir mes sources", () => va("reglages")]]));
 }
-async function ouvre(id) {
+async function ouvre(id, neuf) {
   const s = sources.find(x => x.id === id) || sources[0];
   S = null; panne = ""; oublie();
   if (!s) return va("accueil");
   courante = s.id; garde.ecrit("courante", courante);
   charge();
+  if (neuf) await memo.oublie("lot " + s.id + " ");
+  const connu = await memo.lit("compte " + s.id).catch(() => null);
+  if (courante !== s.id) return;
+  // Déjà venu : on montre tout de suite ce qu'on connaît, et le serveur confirme l'abonnement pendant ce temps.
+  if (!neuf && connu && s.genre === "xtream" && connu.pour === s.url + s.identifiant) { S = suitListes(Object.assign(new Xtream(s), connu.infos), s.id); va(R.depart); majGuide(false); S.ouvre().then(() => gardeCompte(s, S), e => { if (courante === s.id && e.refus && S) { S = null; panne = e.message; oublie(); if (enLecture) arrete(); va(ecran.nom || R.depart); } }); return; }
   va(R.depart);
   try {
     const x = await source(s);
     if (courante !== s.id) return;
-    S = x;
+    S = suitListes(x, s.id); gardeCompte(s, x);
   } catch (e) { if (courante !== s.id) return; panne = e.message; }
   if (ecran.nom !== "reglages" && ecran.nom !== "videos" && !enLecture) va(ecran.nom);
   if (S) majGuide(false);
 }
+function gardeCompte(s, x) { if (s.genre === "xtream") memo.ecrit("compte " + s.id, {pour: s.url + s.identifiant, infos: {statut: x.statut, fin: x.fin, connexions: x.connexions, fuseau: x.fuseau, formats: x.formats}}); }
+/* La source a envoyé une liste plus récente : elle servira au prochain écran ouvert. */
+function suitListes(x, id) { x.neuve = genre => { if (S !== x) return; delete visibles["g:" + genre]; delete visibles["t:" + genre]; if (genre === "tv") delete visibles.lignes; else delete rayons[genre]; }; x.memoire = id; return x; }
 /* Tout ce qui dépend de la source ou du profil est recalculé. */
 let visibles = {}, air = {};
 const memoire = {};
@@ -141,7 +179,7 @@ const ordonne = l => R.ordre === "nom" ? l.slice().sort((a, b) => a.nom.localeCo
 function boite(l, h, x) {
   if (dialogue) dialogue.ferme();
   const v = $("voile"), b = place(el("div", "boite"), x === undefined ? (96 - l) / 2 : x, (54 - h) / 2, l, h), avant = zone;
-  v.textContent = ""; v.hidden = false; v.className = x === undefined ? "" : "clair"; v.appendChild(b);
+  v.textContent = ""; v.hidden = false; v.className = x === undefined ? "" : "clair"; v.appendChild(b); entree(b, 1);
   const d = dialogue = {b, ferme() { if (dialogue !== d) return; dialogue = null; v.hidden = true; v.textContent = ""; if (d.fini) d.fini(); zone = null; vise(avant); }};
   return d;
 }
@@ -160,7 +198,7 @@ const attendus = {}; let numeroSaisie = 0;
 function saisie(nom, valeur, genre) { return new Promise(r => { const n = ++numeroSaisie; attendus[n] = r; Natif.saisir(n, T(nom), valeur || "", genre || "texte"); }); }
 
 /* --- Sources --- */
-function ajoute() { choix("Ajouter une source", [["Avec mon téléphone (le plus simple)", parTelephone], ["Codes Xtream", parXtream], ["Lien M3U", parM3U], ["Portail Stalker", parStalker]]); }
+function ajoute() { choix("Ajouter une source", [["Avec mon téléphone (le plus simple)", parTelephone], ["Codes Xtream", parXtream], ["Lien M3U", parM3U], ["Portail Stalker", parStalker], ["Jellyfin (mes propres vidéos)", parJellyfin]]); }
 function parTelephone() {
   const url = Natif.telephone();
   if (!url) return avis("La télé n'est reliée à aucun réseau.");
@@ -193,17 +231,17 @@ async function nouvelle(s) {
   catch (e) { if (dialogue === d) d.ferme(); return choix(e.message, [["Recommencer", ajoute], ["Annuler", () => {}]]); }
   if (dialogue !== d) return;                    // annulé pendant la vérification
   s.id = Date.now().toString(36);
-  s.nom = s.nom || (s.genre === "m3u" ? T("Liste M3U") : s.url.split("//")[1].split("/")[0]);
+  s.nom = s.nom || (s.genre === "jellyfin" ? "Jellyfin" : s.genre === "m3u" ? T("Liste M3U") : s.url.split("//")[1].split("/")[0]);
   sources.push(s); garde.ecrit("sources", sources);
   d.ferme();
-  courante = s.id; garde.ecrit("courante", courante); S = x; panne = ""; oublie(); charge();
-  va("tv");
+  courante = s.id; garde.ecrit("courante", courante); S = suitListes(x, s.id); gardeCompte(s, x); panne = ""; oublie(); charge();
+  va(s.genre === "jellyfin" ? "film" : "tv");
   majGuide(false);
 }
 function supprime(s) {
   sources = sources.filter(x => x !== s); garde.ecrit("sources", sources);
   Object.keys(localStorage).filter(k => k.indexOf(":" + s.id) > 0).forEach(k => localStorage.removeItem(k));
-  Natif.oublieGuide(s.id);
+  Natif.oublieGuide(s.id); memo.oublie("lot " + s.id + " "); memo.oublie("compte " + s.id);
   if (s.id === courante) { S = null; courante = ""; panne = ""; oublie(); if (sources.length) return ouvre(sources[0].id); favoris = {}; reprises = {}; }
   va("reglages");
 }
@@ -224,9 +262,10 @@ async function demandeCode(apres) {
 function quiRegarde() {
   if (profils.length < 2) return entre(profils[0]);
   ecran = {nom: "", retour() { Natif.quitter(); }};
-  $("menu").hidden = true; $("ecran").textContent = "";
+  if (ecran && ecran.quitte) ecran.quitte();
+  essai++; fond(""); $("menu").hidden = true; $("ecran").textContent = ""; $("ecran").className = "";
   const h = titre("Qui regarde ?"); h.style.cssText = "text-align:center;margin-top:9rem;font-size:3.4rem";
-  const l = profils.length * 15, z = new Liste({parent: $("ecran"), x: Math.max(0, (79.7 - 11.5 - l) / 2), y: 18, l: Math.min(79, l), h: 19, cl: 15, ch: 19, sens: "x",
+  const l = profils.length * 15, z = new Liste({parent: $("ecran"), x: Math.max(0, (79.8 - l) / 2), y: 18, l: Math.min(79, l), h: 19, cl: 15, ch: 19, sens: "x",
     dessine(c, p) { c.className += " qui"; const r = el("div", "tete", p.nom.slice(0, 1).toUpperCase()); r.style.background = COULEURS[profils.indexOf(p) % COULEURS.length]; c.appendChild(r); c.appendChild(el("div", "coupe", p.nom)); if (p.enfant) c.appendChild(el("div", "doux", "Enfant")); },
     ok(p) { p.enfant || !codeParental || !profils.some(x => x.enfant) ? entre(p) : demandeCode(() => entre(p)); }});
   z.montre(profils, 0);
@@ -249,6 +288,7 @@ function retour() {
   choix("Quitter EclaTV ?", [["Rester", () => {}], ["Changer de profil", quiRegarde], ["Quitter", () => Natif.quitter()]].filter(x => x[1] !== quiRegarde || profils.length > 1));
 }
 function touche(t) {
+  if (alerteVue && !dialogue) { if (t === "ok") return ouvreAlerte(); if (t === "retour") return fermeAlerte(); }
   if (dialogue) {
     if (t === "retour") return dialogue.retour ? dialogue.retour() : dialogue.ferme();
     if (t === "ok") { if (zone.ok && zone.objet !== undefined) zone.ok(zone.objet); return; }
@@ -260,9 +300,9 @@ function touche(t) {
   if (t === "ok") { if (zone.ok && zone.objet !== undefined) zone.ok(zone.objet); return; }
   if (t === "long" || t === "menu") { if (zone.objet === undefined) return; if (zone.long) zone.long(zone.objet); else if (zone.ok && t === "long") zone.ok(zone.objet); return; }
   if (zone.bouge(t)) return;
-  if (zone === menu) { if (t === "droite") { const d = ecran.derniere; if (d && d.e && d.e.isConnected) vise(d); else touche("ok"); } return; }
+  if (zone === menu) { if (t === "bas") { const d = ecran.derniere; if (d && d.e && d.e.isConnected) vise(d); } return; }
   if (ecran.touche && ecran.touche(t)) return;
-  if (t === "gauche" && !$("menu").hidden) { ecran.derniere = zone; vise(menu); }
+  if (t === "haut" && !$("menu").hidden) vise(menu);
 }
 function evenement(nom, d) {
   if (nom === "saisie") { const r = attendus[d.id]; delete attendus[d.id]; if (r) r(d.texte); return; }
@@ -272,9 +312,11 @@ function evenement(nom, d) {
     if (d.genre === "cles") { ["tmdb", "omdb", "football", "subtitles"].forEach(k => { if (d[k]) R["cle_" + k] = d[k]; }); garde.ecrit("reglages", R); rayons = {}; avis("Clés enregistrées"); return va(ecran.nom); }
     if (d.genre === "m3u") nouvelle({genre: "m3u", url: d.lien || "", nom: n});
     else if (d.genre === "stalker") nouvelle({genre: "stalker", url: d.portail || "", identifiant: d.mac || "", nom: n});
+    else if (d.genre === "jellyfin") nouvelle({genre: "jellyfin", url: d.jserveur || "", identifiant: d.jidentifiant || "", secret: d.jsecret || "", nom: n});
     else nouvelle({genre: "xtream", url: d.serveur || "", identifiant: d.identifiant || "", secret: d.secret || "", nom: n});
     return;
   }
+  if (nom === "jellyfin") { jellyfinVus = d.serveurs || []; return; }
   if (nom === "guide") return guideRecu(d);
   if (nom === "video") return videoRecue(d);
   if (nom === "maj") return Maj.recu(d);

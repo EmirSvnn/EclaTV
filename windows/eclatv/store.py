@@ -23,7 +23,8 @@ DEFAULTS = {
     "language": "auto",       # "auto", "fr", "en" ou "tr"
     "zoom": 100,              # taille de l'interface, en pour cent
     "solid": False,           # fonds unis
-    "calm": False,            # pas de changement automatique à l'accueil
+    "calm": False,            # ni animations, ni changement automatique à l'accueil
+    "match_alert": True,      # prévenir avant le match d'une équipe suivie
     "start_page": "home",
     "poster_size": 162,       # largeur des affiches
     "ratings": True,          # notes sur les affiches
@@ -58,7 +59,7 @@ DEFAULTS = {
     "poster_from": "tmdb",
     "speed_limit": 0,         # Mo/s, 0 : sans limite
     "parallel": 1,            # téléchargements en même temps
-    "look": "eclat",          # ambiance de couleurs
+    "look": "graphite",          # ambiance de couleurs
     "refresh": "jour",        # « lancement », « jour » ou « jamais »
     "resume": False,          # rouvrir la dernière chaîne au démarrage
     "logos": True,
@@ -184,6 +185,8 @@ class Store:
         self.my_list: list[str] = []
         self.teams: list[dict] = []           # équipes suivies : nom, nom complet, sport
         self.fixes: dict[str, str] = {}       # titres corrigés à la main
+        self.intros: dict[str, list] = {}     # série → [début, durée] de son intro
+        self.covers: dict[str, str] = {}      # affiches choisies à la main
         self.names: dict[str, str] = {}       # chaînes renommées
         self.volumes: dict[str, int] = {}     # volume de chaque chaîne
         self.choices: dict[str, str] = {}     # qualité retenue pour une chaîne
@@ -209,9 +212,13 @@ class Store:
                 self.settings["voices"] = 1
             if saved and "app" not in saved and self.settings["look"] == "horizon":
                 self.settings["look"] = DEFAULTS["look"]      # l'ambiance d'origine a changé avec le nom
+            if saved and "graphite" not in saved and self.settings["look"] == "eclat":
+                self.settings["look"] = DEFAULTS["look"]      # Graphite devient l'ambiance d'origine, une seule fois
             self.names, self.locks = dict(saved.get("names", {})), dict(saved.get("locks", {}))
             self.code = dict(saved.get("code", {}))
             self.fixes = dict(saved.get("fixes", {}))
+            self.covers = {str(k): str(v) for k, v in dict(saved.get("covers", {})).items()}
+            self.intros = {str(k): [int(v[0]), int(v[1])] for k, v in dict(saved.get("intros", {})).items()}
             self.volumes = dict(saved.get("volumes", {}))
             self.choices = dict(saved.get("choices", {}))
             self.profiles = [Profile(**item) for item in saved.get("profiles", [])] or self.profiles
@@ -350,11 +357,11 @@ class Store:
 
     def save(self) -> None:
         self._write("reglages.bin", {
-            "app": APP_NAME, "given": self.given,
+            "graphite": True, "app": APP_NAME, "given": self.given,
             "sources": [s.to_dict() for s in self.sources],
             "current_source": self.current_source, "volume": self.volume,
             "settings": self.settings, "names": self.names, "locks": self.locks, "code": self.code,
-            "fixes": self.fixes, "volumes": self.volumes, "choices": self.choices, "profile": self.profile.id,
+            "fixes": self.fixes, "covers": self.covers, "intros": dict(list(self.intros.items())[-500:]), "volumes": self.volumes, "choices": self.choices, "profile": self.profile.id,
             "profiles": [asdict(p) for p in self.profiles]})
 
     # --- Films et séries ---
@@ -423,9 +430,9 @@ class Store:
             self.save_library()
         self.profile = current
         self._open_profile()
-        self.fixes, self.names, self.locks, self.volumes, self.choices = ({k: v for k, v in d.items() if not gone(k)}
-                                              for d in (self.fixes, self.names, self.locks, self.volumes,
-                                                        self.choices))
+        for kept in (self.fixes, self.names, self.locks, self.volumes, self.choices, self.covers, self.intros):
+            for key in [k for k in kept if gone(k)]:
+                del kept[key]
         for name in ("chaines", "films"):
             (self.folder / f"{name}-{source_id}.bin").unlink(missing_ok=True)
         if self.current_source == source_id:

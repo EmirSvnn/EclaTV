@@ -1,16 +1,20 @@
 """Page Réglages. Chaque option agit réellement sur l'application."""
 from __future__ import annotations
 
+import time
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QLocale, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-                               QFrame, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from eclatv.i18n import comma, tr
-from eclatv import APP_NAME, VERSION
+from eclatv import APP_NAME, VERSION, catalog, i18n, sources, theme
+from eclatv import pictures as shop
+from eclatv.guide_view import clock, day_name
 from eclatv.models import fold
 from eclatv.profiles import Manage, ask_code, new_code
 from eclatv.store import DEFAULTS
@@ -103,6 +107,25 @@ class Pages(QWidget):
             self.stack.widget(first[0]).ensureWidgetVisible(first[1])
 
 
+def number(value: int) -> str:
+    return f"{value:,}".replace(",", {"en": ",", "tr": "."}.get(i18n.language, "\u202f"))
+
+
+def long_day(stamp: float) -> str:
+    day = time.localtime(stamp)
+    return f"{day.tm_mday} {month_names()[day.tm_mon - 1]} {day.tm_year}"
+
+
+def month_names():
+    locale = QLocale({"en": "en_GB", "tr": "tr_TR"}.get(i18n.language, "fr_FR"))
+    return [locale.monthName(m) for m in range(1, 13)]
+
+
+def moment(stamp: float) -> str:
+    day = datetime.fromtimestamp(stamp)
+    return tr("{0} à {1}").format(day_name(day), clock(stamp))
+
+
 class Settings(QDialog):
     def __init__(self, window, page_name=""):
         super().__init__(window)
@@ -114,6 +137,9 @@ class Settings(QDialog):
         self.setMinimumSize(960, 640)
         self.keys_changed = False
         tabs = self.pages = Pages()
+
+        page = self._page(tabs, tr("Sources"))
+        self._account(page)
 
         page = self._page(tabs, tr("Apparence"))
         self._choice(page, "language", tr("Langue de l'application"),
@@ -128,7 +154,7 @@ class Settings(QDialog):
                     tr("Fonds unis, sans lueur ni image d'ambiance : plus lisible, et plus léger pour le PC."))
         page.addRow("", self._note(tr("Ces quatre réglages changent au prochain démarrage de EclaTV.")))
         self._check(page, "calm", tr("Réduire les animations"),
-                    tr("Le titre à la une de l'accueil ne change plus tout seul."))
+                    tr("Ni fondus ni glissements, et le titre à la une ne change plus tout seul."))
 
         page = self._page(tabs, tr("Démarrage et mises à jour"))
         self._choice(page, "start_page", tr("Ouvrir EclaTV sur"),
@@ -281,7 +307,8 @@ class Settings(QDialog):
                      ((tr("Aucune"), 0), (tr("5 secondes"), 5), (tr("8 secondes"), 8), (tr("15 secondes"), 15)))
         self._choice(page, "intro_skip", tr("Bouton « Passer l'intro »"),
                      ((tr("Caché"), 0), (tr("Avance de 30 s"), 30), (tr("Avance de 60 s"), 60), (tr("Avance de 85 s"), 85),
-                      (tr("Avance de 90 s"), 90), (tr("Avance de 2 min"), 120)))
+                      (tr("Avance de 90 s"), 90), (tr("Avance de 2 min"), 120)),
+                     tr("Corrige le saut une fois : EclaTV s'en souvient pour toute la série, et propose le bouton au bon moment."))
         self._check(page, "no_spoil", tr("Anti-spoil : cacher titre et résumé des épisodes pas encore vus"))
         page.addRow(self._note("This product uses the TMDB API but is not endorsed or certified by TMDB."))
 
@@ -314,6 +341,7 @@ class Settings(QDialog):
         page.addRow("", self._link(tr("Calendrier, scores et classements du football. Clé gratuite :"),
                                    "https://www.football-data.org/client/register"))
         tabs.know(tr("clé football scores classement"), self.football)
+        self._check(page, "match_alert", tr("Prévenir avant un match suivi"), tr("Dix minutes avant, quand EclaTV est ouvert."))
 
         page = self._page(tabs, tr("Guide TV"))
         self.guide = QLineEdit(self.source.guide_url if self.source else "",
@@ -418,6 +446,111 @@ class Settings(QDialog):
             self.update_words.setText(text)
         self.window.look_update(said)
 
+    # --- La fiche de l'abonnement ---
+    def _account(self, page):
+        card = QFrame(objectName="account")
+        card.setStyleSheet(f"#account {{ background: {theme.RAISED}; border: 1px solid {theme.LINE}; border-radius: 18px; }}")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(26, 22, 26, 22)
+        grid.setHorizontalSpacing(26)
+        grid.setVerticalSpacing(11)
+        grid.setColumnMinimumWidth(0, 140)
+        grid.setColumnStretch(1, 1)
+        self.facts = {}
+
+        def head(text, name):
+            grid.addWidget(QLabel(text, objectName=name), grid.rowCount(), 0, 1, 2)
+
+        def line(name, text, value="…"):
+            row = grid.rowCount()
+            grid.addWidget(QLabel(text, objectName="soft"), row, 0, Qt.AlignmentFlag.AlignTop)
+            self.facts[name] = QLabel(value, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+            self.facts[name].setStyleSheet("font-weight: 600;")
+            grid.addWidget(self.facts[name], row, 1)
+        source, window = self.source, self.window
+        head(tr("Ton serveur") if source and source.kind == "jellyfin" else tr("Abonnement"), "heading")
+        if source:
+            line("name", tr("Source"), source.name)
+            line("kind", tr("Type"), {"xtream": tr("Compte Xtream"), "stalker": tr("Portail Stalker"), "jellyfin": tr("Serveur Jellyfin")}.get(source.kind, tr("Liste M3U")))
+            if source.kind in ("xtream", "stalker"):
+                line("state", tr("Statut"))
+                line("end", tr("Expire le"), long_day(source.expires_at) if source.expires_at else tr("Non précisé"))
+                line("used", tr("Connexions"), str(source.max_connections or tr("Non précisé")))
+            head(tr("Contenu"), "title")
+            if source.kind != "jellyfin":
+                line("tv", tr("Chaînes TV"), number(len(window.all_channels)))
+            line("film", tr("Films"))
+            line("serie", tr("Séries"))
+            newest = max(source.updated_at, source.vod_at)
+            line("when", tr("Mise à jour"), moment(newest) if newest else tr("Jamais"))
+            note = self._note(tr("Fiche TMDB : ta source donne le numéro exact du titre. Les autres sont cherchés par leur nom."))
+            grid.addWidget(note, grid.rowCount(), 0, 1, 2)
+            self._count_titles()
+            self._ask_account()
+        else:
+            head(tr("Aucune source. Ajoute-en une pour commencer."), "soft")
+        page.addRow(card)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        for text, action in ((tr("Ajouter une source"), window.add_source), (tr("Mettre à jour les listes"), self._refresh_lists)):
+            button = QPushButton(text, autoDefault=False)
+            button.clicked.connect(lambda _=False, a=action: a())
+            button.setEnabled(bool(source) or action == window.add_source)
+            row.addWidget(button)
+        row.addStretch()
+        page.addRow(row)
+        self.pages.know(tr("abonnement source connexions expire films séries chaînes compte"), card)
+
+    def _refresh_lists(self):
+        self.window.update_source()
+        self.window.update_catalog(quiet=True)
+        self.facts["when"].setText(tr("Mise à jour en cours…"))
+
+    def _count_titles(self):
+        window, source = self.window, self.source
+
+        def work():
+            titles = window.titles if window.titles_of == source.id and window.titles else \
+                catalog.unpack(window.store.load_titles(source.id)) if source.vod_at else []
+            return {k: (sum(t.kind == k for t in titles), sum(t.kind == k and t.tmdb > 0 for t in titles)) for k in ("film", "serie")}
+
+        def done(found, _error):
+            for kind, (many, known) in (found or {}).items() if self.alive else ():
+                part = "  ·  " + tr("{0} % avec fiche TMDB").format(round(100 * known / many)) if known else ""
+                self.facts[kind].setText(number(many) + part)
+        window._run(f"compte des titres {id(self)}", work, done)
+
+    alive = True
+
+    def done(self, result):
+        self.alive = False
+        super().done(result)
+
+    def _ask_account(self):
+        source = self.source
+        if source.kind == "stalker":
+            return self.facts["state"].setText(tr("Expiré") if 0 < source.expires_at < time.time() else tr("Actif"))
+        if source.kind != "xtream":
+            return
+        copy = type(source)(**source.to_dict())
+
+        def done(answer, error):
+            if not self.alive:
+                return
+            user = answer.get("user_info") if isinstance(answer, dict) else None
+            if error or not isinstance(user, dict):
+                return self.facts["state"].setText(str(error or tr("Le serveur n'a pas répondu.")))
+            state = str(user.get("status") or "").lower()
+            self.facts["state"].setText({"active": tr("Actif"), "trial": tr("Essai"), "expired": tr("Expiré"), "banned": tr("Bloqué"),
+                                         "disabled": tr("Désactivé")}.get(state, state or tr("Non précisé")))
+            end = str(user.get("exp_date") or "")
+            if end.isdigit():
+                self.facts["end"].setText(long_day(int(end)))
+                if int(end) - time.time() < 15 * 86400:
+                    self.facts["end"].setStyleSheet("font-weight: 600; color: #ff9d6b;")
+            self.facts["used"].setText(f"{user.get('active_cons') or 0} / {user.get('max_connections') or '?'}")
+        self.window._run(f"compte {id(self)}", lambda: sources._xtream_call(copy), done)
+
     def _page(self, tabs, title):
         return tabs.add(title)
 
@@ -438,6 +571,7 @@ class Settings(QDialog):
         for pictures in (self.window.logos, self.window.posters, self.window.faces, self.window.scenes,
                          self.window.crests):
             pictures.images.clear()
+        shop.clear()
         self._done(button, tr("Images vidées"))
 
     def _clear_volumes(self, button):

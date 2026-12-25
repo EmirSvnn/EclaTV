@@ -8,7 +8,7 @@ from dataclasses import astuple, dataclass, field
 from functools import lru_cache
 from urllib.parse import quote, urlsplit
 
-from eclatv import sources, stalker
+from eclatv import jellyfin, sources, stalker
 from eclatv.models import Source, fold, plain
 
 YEAR = re.compile(r"[\(\[ ]((?:19|20)\d\d)[\)\]]?\s*$")
@@ -97,6 +97,7 @@ def marks(name: str, group: str = "") -> tuple[str, str]:
     return found, " ".join(t for t in ("4K" if sharp else "", light) if t)
 
 
+@lru_cache(60000)
 def clean(name: str) -> tuple[str, int]:
     """« |FR| Mon film (2024) 4K » → (« Mon film », 2024), pour chercher la fiche."""
     text = re.sub(r"^\s*(?:[|\[(][^|\])]{1,12}[|\])]\s*)+", "", plain(name))
@@ -137,7 +138,39 @@ def _youtube(value) -> str:
 def load(source: Source) -> list[Title]:
     if source.kind == "stalker":
         return _stalker(source)
+    if source.kind == "jellyfin":
+        return _jellyfin(source)
     return _xtream(source) if source.kind == "xtream" else group_m3u(_m3u_entries(source))[0]
+
+
+def _jellyfin(source: Source) -> list[Title]:
+    own, titles = jellyfin.server(source), []
+    for row in own.titles():
+        ident, name, year = str(row["Id"]), _text(row.get("Name")) or "Sans titre", _int(row.get("ProductionYear"))
+        if (row.get("Width") or 0) > 3000 or (row.get("Height") or 0) > 1600:
+            name += " 4K"
+        titles.append(Title(ident, row["kind"], name, row["group"], own.picture(row), year or clean(name)[1],
+                            min(10.0, max(0.0, sources._number(row.get("CommunityRating")))), jellyfin.date(row.get("DateCreated")),
+                            "" if row["kind"] == "serie" else jellyfin.link(source.id, ident, _text(row.get("Container"))),
+                            _int((row.get("ProviderIds") or {}).get("Tmdb"))))
+    return titles
+
+
+def _jellyfin_details(source: Source, title: Title) -> Details:
+    own = jellyfin.server(source)
+    row = own.item(title.id)
+    people = [p for p in row.get("People") or [] if isinstance(p, dict)]
+    names = lambda kind: ", ".join(_text(p.get("Name")) for p in people if p.get("Type") == kind)
+    result = Details(plot=_text(row.get("Overview")), genres=", ".join(map(_text, row.get("Genres") or [])), cast=names("Actor"),
+                     director=names("Director"), seconds=jellyfin._seconds(row.get("RunTimeTicks")), year=_int(row.get("ProductionYear")),
+                     tmdb=_int((row.get("ProviderIds") or {}).get("Tmdb")), poster=own.picture(row, width=500), backdrop=own.picture(row, "Backdrop", 1280))
+    if title.kind == "serie":
+        for place, e in enumerate(own.episodes(title.id), 1):
+            result.episodes.append(Episode(str(e["Id"]), _int(e.get("ParentIndexNumber")), _int(e.get("IndexNumber")) or place, _text(e.get("Name")),
+                                           jellyfin.link(source.id, str(e["Id"]), _text(e.get("Container"))), _text(e.get("Overview")),
+                                           jellyfin._seconds(e.get("RunTimeTicks"))))
+        result.episodes.sort(key=lambda e: (e.season or 999, e.number))
+    return result
 
 
 def _stalker(source: Source) -> list[Title]:
@@ -245,6 +278,8 @@ def group_m3u(entries) -> tuple[list[Title], dict[str, list[Episode]]]:
 def details(source: Source, title: Title) -> Details:
     if source.kind == "stalker":
         return _stalker_details(source, title)
+    if source.kind == "jellyfin":
+        return _jellyfin_details(source, title)
     if source.kind != "xtream":
         if title.kind == "film":
             return Details()
@@ -302,4 +337,4 @@ def unpack(rows) -> list[Title]:
 
 
 def allowed(url: str) -> bool:
-    return urlsplit(url).scheme.lower() in (*sources.STREAM_SCHEMES, stalker.SCHEME)
+    return urlsplit(url).scheme.lower() in (*sources.STREAM_SCHEMES, stalker.SCHEME, jellyfin.SCHEME)

@@ -1,3 +1,11 @@
-- Un vrai installeur pour Windows, VLC compris
-- EclaTV te prévient quand une nouvelle version existe, sur PC et sur télé
-- Télé : le nom de la version choisie reste lisible sur la fiche d'un film
+- Les onglets passent en haut de l'écran
+- Passe sur une affiche : le titre, la note, l'âge conseillé, la durée et le résumé s'affichent, avec l'image du film en fond
+- Top 10 de la semaine, thèmes qui changent chaque jour (Oscars, polars nordiques, films turcs…) et sagas, avec les seuls titres de ta source
+- Jellyfin : les films et séries de ton propre PC, trouvés tout seuls sur ton réseau et lus sans perte
+- « Passer l'intro » retient la bonne durée pour chaque série
+- Une alerte dix minutes avant le match d'une équipe suivie
+- Réglages › Sources : statut, date de fin, connexions, nombre de chaînes, films et séries
+- Choix de l'affiche, et logos de secours pour les chaînes qui n'en ont pas
+- Démarrage bien plus rapide, défilement plus doux, fondus
+- Nouvelle ambiance par défaut : Graphite (les autres sont dans Réglages › Apparence)
+- Affiches, notes, scores et sous-titres marchent sans configuration

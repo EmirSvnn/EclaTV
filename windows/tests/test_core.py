@@ -455,7 +455,7 @@ def test_data_from_the_old_name(tmp_path, monkeypatch):
     old._write("reglages.bin", saved)
     new = Store()
     assert new.folder.name == "EclaTV" and not old.folder.exists()
-    assert new.sources[0].name == "Démo" and new.favorites == ["a:b"] and new.settings["look"] == "eclat"
+    assert new.sources[0].name == "Démo" and new.favorites == ["a:b"] and new.settings["look"] == "graphite"
     new.settings["look"] = "horizon"
     new.save()
     old.folder.mkdir()
