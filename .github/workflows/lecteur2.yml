@@ -1,0 +1,53 @@
+# Prépare le lecteur de la télé : Media3 (Apache 2.0) et FFmpeg (LGPL 2.1, sans option GPL). Range le tout sur la branche « bibliotheque ».
+name: Lecteur 2
+on:
+  push:
+    branches: [lecteur]
+    paths: [.github/workflows/lecteur2.yml]
+permissions:
+  contents: write
+env:
+  MEDIA3: "1.11.2"
+  FFMPEG: n7.1.5
+jobs:
+  lecteur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Media3
+        run: |
+          mkdir -p b/libs b/jni
+          d() { echo "<dependency><groupId>$1</groupId><artifactId>$2</artifactId><version>$3</version><type>$4</type></dependency>"; }
+          { echo '<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>x</artifactId><version>1</version><repositories><repository><id>g</id><url>https://dl.google.com/dl/android/maven2</url></repository></repositories><dependencies>'
+            for m in common container database datasource decoder extractor exoplayer exoplayer-hls exoplayer-rtsp; do d androidx.media3 media3-$m $MEDIA3 aar; done
+            d androidx.annotation annotation-jvm 1.9.1 jar; d org.checkerframework checker-qual 3.42.0 jar; d com.google.code.findbugs jsr305 3.0.2 jar
+            echo '</dependencies></project>'; } > pom.xml
+          mvn -q -B dependency:copy-dependencies -DoutputDirectory=deps
+          ls -l deps
+          for a in deps/*.aar; do unzip -qp "$a" classes.jar > "b/libs/$(basename "$a" .aar).jar"; unzip -l "$a" | grep -E ' (jni|res|libs)/' | head -3 || true; done
+          cp deps/*.jar b/libs/
+          cp "$(ls -d $ANDROID_HOME/build-tools/*/lib/d8.jar | sort -V | tail -1)" b/
+      - name: FFmpeg
+        run: |
+          git clone -q --depth 1 --branch $MEDIA3 https://github.com/androidx/media
+          S=$PWD/media/libraries/decoder_ffmpeg/src/main; N=$ANDROID_NDK_LATEST_HOME; T=$N/toolchains/llvm/prebuilt/linux-x86_64/bin
+          git clone -q --depth 1 --branch $FFMPEG https://github.com/FFmpeg/FFmpeg $S/jni/ffmpeg
+          bash $S/jni/build_ffmpeg.sh $S $N linux-x86_64 23 ac3 eac3 dca truehd mlp mp3 aac vorbis opus flac alac pcm_mulaw pcm_alaw > ffmpeg.txt 2>&1 || { tail -40 ffmpeg.txt; exit 1; }
+          grep -m1 -i '^License' ffmpeg.txt
+          for x in armeabi-v7a:armv7a-linux-androideabi23 arm64-v8a:aarch64-linux-android23 x86_64:x86_64-linux-android23; do
+            a=${x%%:*}; F=$S/jni/ffmpeg; mkdir -p b/jni/$a
+            $T/${x##*:}-clang++ -std=c++11 -O2 -shared -fPIC -fvisibility=hidden -static-libstdc++ -I$F $S/jni/ffmpeg_jni.cc -L$F/android-libs/$a -lswresample -lavcodec -lavutil -llog -landroid -lm -Wl,-Bsymbolic -Wl,-z,max-page-size=16384 -Wl,--no-undefined -o b/jni/$a/libffmpegJNI.so
+            $T/llvm-strip b/jni/$a/libffmpegJNI.so
+          done
+          mkdir -p f
+          javac -nowarn -proc:none -source 8 -target 8 -d f -cp "$(ls -d $ANDROID_HOME/platforms/android-3[5-9]*/android.jar | sort -V | tail -1):$(echo b/libs/*.jar | tr ' ' ':')" $(find $S/java -name '*.java' ! -name package-info.java)
+          jar cf b/libs/media3-decoder-ffmpeg.jar -C f .
+          cp $S/jni/ffmpeg/COPYING.LGPLv2.1 b/LICENCE-ffmpeg.txt; cp media/LICENSE b/LICENCE-media3.txt
+          echo "Media3 $MEDIA3, FFmpeg $FFMPEG" > b/versions.txt
+          find b -type f | xargs ls -l
+      - name: Rangement
+        run: |
+          cd b; git init -q -b bibliotheque; git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Media3 $MEDIA3 et FFmpeg $FFMPEG"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" bibliotheque
