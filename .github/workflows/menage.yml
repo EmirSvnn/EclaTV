@@ -1,0 +1,23 @@
+name: Menage
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/menage.yml]
+permissions:
+  actions: write
+  contents: write
+jobs:
+  menage:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          set -e
+          gh release view v1.7.0 --json assets --jq '[.assets[].name]|length' | grep -qx 2
+          garde=$(gh run list --workflow publier.yml --status success --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$garde"
+          gh run list --limit 200 --json databaseId,status --jq ".[]|select(.status==\"completed\" and .databaseId<$GITHUB_RUN_ID and .databaseId!=$garde)|.databaseId" | while read i; do gh run delete "$i"; done
+          gh release delete v1.5.0 --yes --cleanup-tag
+          gh run list; gh release list
