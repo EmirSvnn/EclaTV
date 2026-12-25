@@ -1,0 +1,81 @@
+diff --git a/windows/eclatv/app.py b/windows/eclatv/app.py
+index 2623008..f79c701 100644
+--- a/windows/eclatv/app.py
++++ b/windows/eclatv/app.py
+@@ -888,5 +888,7 @@ class Window(QMainWindow):
+         # Dans la recherche, ces touches doivent écrire, pas commander le lecteur.
+-        QApplication.instance().focusChanged.connect(
+-            lambda _old, new: [s.setEnabled(not isinstance(new, QLineEdit))
+-                               for s in self.letter_shortcuts])
++        QApplication.instance().focusChanged.connect(self._typing)
++
++    def _typing(self, _old, new):
++        for shortcut in self.letter_shortcuts:
++            shortcut.setEnabled(not isinstance(new, QLineEdit))
+ 
+diff --git a/windows/eclatv/pictures.py b/windows/eclatv/pictures.py
+index 9057ddc..e510587 100644
+--- a/windows/eclatv/pictures.py
++++ b/windows/eclatv/pictures.py
+@@ -8,3 +8,3 @@ from pathlib import Path
+ 
+-from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
++from PySide6.QtCore import QBuffer, QIODevice, QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
+ from PySide6.QtGui import QImage, QPixmap
+@@ -35,5 +35,12 @@ def light(url: str, width: int) -> str:
+ 
+-def clear() -> None:
+-    for file in FOLDER.glob("*") if FOLDER and FOLDER.exists() else ():
++def _drop(file: Path) -> None:
++    try:
+         file.unlink(missing_ok=True)
++    except OSError:                     # occupé un instant, par l'antivirus par exemple : la prochaine fois
++        pass
++
++
++def clear() -> None:
++    for file in list(FOLDER.glob("*")) if FOLDER and FOLDER.exists() else ():
++        _drop(file)
+ 
+@@ -50,3 +57,3 @@ def tidy() -> None:
+         total -= size
+-        file.unlink(missing_ok=True)
++        _drop(file)
+ 
+@@ -69,3 +76,3 @@ class _Read(QRunnable):
+             elif self.path:
+-                image = QImage(str(self.path))
++                image = QImage.fromData(self.path.read_bytes())
+                 if not image.isNull():
+@@ -77,5 +84,6 @@ class _Read(QRunnable):
+                     self.path.parent.mkdir(parents=True, exist_ok=True)
+-                    part = self.path.with_suffix(f".{id(self)}")
+-                    image.save(str(part), "PNG" if image.hasAlphaChannel() else "JPG", -1 if image.hasAlphaChannel() else 88)
+-                    os.replace(part, self.path)
++                    kept = QBuffer()                 # écrit d'un coup par Python : Windows ne garde rien d'ouvert
++                    kept.open(QIODevice.OpenModeFlag.WriteOnly)
++                    image.save(kept, "PNG" if image.hasAlphaChannel() else "JPG", -1 if image.hasAlphaChannel() else 88)
++                    self.path.write_bytes(kept.data().data())
+         except OSError:                 # disque plein ou dossier interdit : l'image reste en mémoire
+@@ -157,6 +165,3 @@ class Pictures(QObject):
+             if path:
+-                try:
+-                    path.unlink(missing_ok=True)
+-                except OSError:
+-                    return self._keep(url, None)
++                _drop(path)
+             return self._ask(url)
+diff --git a/windows/tests/test_v17.py b/windows/tests/test_v17.py
+index 969ed2e..5414315 100644
+--- a/windows/tests/test_v17.py
++++ b/windows/tests/test_v17.py
+@@ -211,3 +211,8 @@ def test_pictures_are_kept_on_disk(tmp_path, monkeypatch):
+     assert wait(second, "http://h/a.jpg").height() == 450
+-    pictures.clear()
++    end = time.time() + 5
++    while list((tmp_path / "images").glob("*")) and time.time() < end:       # l'antivirus de Windows peut tenir un fichier un instant
++        pictures.clear()
+     assert not list((tmp_path / "images").glob("*"))
++    locked = tmp_path / "images" / "dossier"                                  # impossible à effacer : sans planter
++    locked.mkdir()
++    pictures.clear()
