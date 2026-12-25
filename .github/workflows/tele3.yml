@@ -1,0 +1,41 @@
+name: Tele 3
+on:
+  push:
+    branches: [lecteur]
+    paths: [.github/workflows/tele3.yml]
+permissions:
+  contents: write
+jobs:
+  tele:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fabrication
+        run: |
+          sudo apt-get update -q; sudo apt-get install -y -q aapt zipalign apksigner libandroid-23-java ffmpeg > /dev/null
+          pip install -q websocket-client pillow
+          unzip -p "$(ls -t essai*.zip | head -1)" > /tmp/x.patch; git apply --unidiff-zero /tmp/x.patch
+          cd tv; mkdir -p cle; echo essai-essai > cle/mot-de-passe.txt
+          keytool -genkeypair -keystore cle/eclatv.jks -storepass essai-essai -keypass essai-essai -alias e -keyalg RSA -validity 99 -dname CN=essai 2> /dev/null
+          ESSAI=1 ABIS="x86_64" ANDROID_JAR=$(ls -d $ANDROID_HOME/platforms/android-3[5-9]*/android.jar | sort -V | tail -1) ./build.sh
+          cp EclaTV.apk ../EclaTV-Android.apk
+      - name: Android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME; export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools
+          I="system-images;android-34;google_apis;x86_64"; yes | sdkmanager "$I" emulator > /dev/null
+          echo no | avdmanager create avd -n t -k "$I" -d tv_1080p --force
+          (emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emu.txt 2>&1 &)
+          timeout 400 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail emu.txt; exit 1; }
+          adb shell settings put system accelerometer_rotation 0; sleep 10
+          mkdir -p resultat
+          { adb install -r -g EclaTV-Android.apk; adb shell am start -W -n tv.eclatv/.MainActivity; sleep 10; adb shell pidof tv.eclatv; adb logcat -d -b crash; adb logcat -d | grep -iE 'eclatv|AndroidRuntime' | tail -80; } > resultat/depart.txt 2>&1 || true
+          sed -i 's/sh("adb install[^;]*; //; s/time.sleep(12)/time.sleep(15)/' tv/essai.py
+          python3 tv/essai.py || true
+      - name: Resultat
+        if: always()
+        run: |
+          mkdir -p resultat; cp emu.txt resultat/ || true; cd resultat; git init -q -b resultat; git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm Resultat
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" resultat
