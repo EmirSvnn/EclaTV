@@ -81,6 +81,25 @@ class SkipBubble(Bubble):
         layout.addWidget(self.button)
 
 
+class NumberBubble(Bubble):
+    """Le numéro que l'on tape, et la chaîne qu'il désigne."""
+
+    def __init__(self, window):
+        super().__init__(window, "haut")
+        box = QWidget(objectName="bubble")
+        box.setStyleSheet(f"#bubble {{ background: {theme.PANEL}; border: 1px solid {theme.LINE}; border-radius: 14px; }}")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(box)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(22, 12, 22, 14)
+        self.number = QLabel(objectName="logo", textFormat=Qt.TextFormat.PlainText)
+        self.name = QLabel(objectName="soft", textFormat=Qt.TextFormat.PlainText)
+        self.name.setMinimumWidth(150)
+        layout.addWidget(self.number)
+        layout.addWidget(self.name)
+
+
 class MatchBubble(Bubble):
     """« Dans 10 min : Lyon – Lens »"""
 

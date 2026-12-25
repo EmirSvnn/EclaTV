@@ -12,7 +12,7 @@ from datetime import datetime
 from heapq import nlargest
 from pathlib import Path
 
-from PySide6.QtCore import (QAbstractListModel, QEvent, QModelIndex, QObject, QPoint, QRect,
+from PySide6.QtCore import (QAbstractListModel, QEvent, QKeyCombination, QModelIndex, QObject, QPoint, QRect,
                             QRunnable, QSize, Qt, QStandardPaths, QThreadPool, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QImage, QKeySequence, QPainter,
                            QPen, QPixmap, QShortcut)
@@ -23,6 +23,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from eclatv.i18n import comma, tr
+from eclatv import share
+from eclatv.categories_view import Categories, arrange
+from eclatv.share import Share
 from eclatv import APP_NAME, VERSION, catalog, discover, formats, jellyfin, replay, sources, stalker, subtitles
 from eclatv.discover import Rows
 from eclatv.epg import Guide, backup_country
@@ -469,6 +472,7 @@ class Window(QMainWindow):
         self.subtitles: dict[str, list] = {}      # film → [fichier, décalage], gardés après une reprise
         self.transfers = Transfers(store, self.video_folder)
         self.meta = Meta(store.folder / "fiches.db")
+        self.share = Share(store)
         pool = QThreadPool.globalInstance()          # une demande qui attend son tour ne bloque pas les autres
         pool.setMaxThreadCount(max(10, pool.maxThreadCount()))
         self.scores = Scores(self.meta, lambda: store.football_key)
@@ -494,6 +498,9 @@ class Window(QMainWindow):
         self.match_bubble = motion.MatchBubble(self, self._watch_match, lambda: self.match_bubble.hide())
         self.match_bubble.close_button.setText(tr("Plus tard"))
         self.match_bubble.watch.setText(tr("Regarder"))
+        self.number_bubble = motion.NumberBubble(self)
+        self.number_timer = QTimer(self, singleShot=True, interval=1700)
+        self.number_timer.timeout.connect(self._open_number)
         self.player.stalled.connect(self.health.cut)
         self.player.set_volume(store.volume)
         self._apply_settings()
@@ -518,6 +525,10 @@ class Window(QMainWindow):
 
         self._show_source(store.current_source or (store.sources[0].id if store.sources else ""))
         QTimer.singleShot(0, self._first_messages)
+        self.sync_timer = QTimer(self, interval=150_000)
+        self.sync_timer.timeout.connect(self.sync)
+        self.sync_timer.start()
+        QTimer.singleShot(4000, self.sync)
         if store.settings["updates"] and update.possible():
             QTimer.singleShot(8000, lambda: self.look_update())
 
@@ -530,7 +541,7 @@ class Window(QMainWindow):
             if say:
                 try:
                     say(str(error) if error else tr("La version {0} est disponible.").format(found.version) if found else
-                        tr("Tu as la dernière version ({0}).").format(VERSION))
+                        tr("Tu as la dernière version ({0}).").format(VERSION.removesuffix(".0")))
                 except RuntimeError:         # la fenêtre des Réglages est fermée
                     return
             if found and (say or found.version != self.store.settings["skipped"]):
@@ -583,7 +594,7 @@ class Window(QMainWindow):
         self.rail.setFixedHeight(66)
         bar = QGridLayout(self.rail)
         bar.setContentsMargins(20, 10, 20, 4)
-        mark = QLabel(toolTip=f"{APP_NAME} {VERSION}")
+        mark = QLabel(toolTip=f"{APP_NAME} {VERSION.removesuffix('.0')}")
         mark.setPixmap(theme.mark(34))
         brand = QHBoxLayout()
         brand.setSpacing(10)
@@ -885,6 +896,10 @@ class Window(QMainWindow):
         on("PgUp", lambda: self.zap(-1), True)
         on("Ctrl+F", self._focus_search, True)
         on("Escape", self._escape, True)
+        on("Backspace", self.previous_channel)
+        for digit in range(10):
+            on(str(digit), lambda d=digit: self._digit(d))
+            on(QKeyCombination(Qt.KeyboardModifier.KeypadModifier, Qt.Key(Qt.Key.Key_0 + digit)), lambda d=digit: self._digit(d))
         # Dans la recherche, ces touches doivent écrire, pas commander le lecteur.
         QApplication.instance().focusChanged.connect(self._typing)
 
@@ -1100,6 +1115,214 @@ class Window(QMainWindow):
                     self.home.refresh()
         self._run(f"top {source_id}", work, done)
 
+    # --- Titres proches, « Pour toi » et nouveaux épisodes ---
+    def _library(self, kind):
+        """Une fonction à appeler hors de l'interface : le rangement des titres de cette sorte."""
+        if known := self.shelves.get(kind):
+            return lambda: known[1]
+        mine = self.permitted(kind)
+        return lambda: discover.Library(mine)
+
+    def ask_close(self, title, number):
+        source_id, key, library = self.loaded_source, self.store.tmdb_key, self._library(title.kind)
+
+        def done(found, _error):
+            if found and self._same_sheet(title, source_id):
+                self.vod.sheet.show_close([t for t in found if self.allowed(t.kind, t.group)])
+        self._run(f"proches {title.id} {time.monotonic()}", lambda: discover.similar(library(), self.meta, key, title, number), done)
+
+    chosen: dict = {}        # (source, profil, sorte) → (signe, titres)
+
+    def picks(self) -> dict:
+        return {k: rows for (source, who, k), (_, rows) in self.chosen.items() if (source, who) == (self.loaded_source, self.store.profile.id)}
+
+    def ask_picks(self, kind):
+        """« Pour toi », recalculé quand ce que tu regardes change."""
+        store, key, known = self.store, self.store.tmdb_key, self.known_titles()
+        if not key or not self.titles or self.titles_of != self.loaded_source:
+            return
+        latest = {}
+        for name, saved in store.progress.items():
+            if not saved.get("hide") and (saved.get("s") or saved["seen"] or saved["p"] > 600):
+                owner = saved.get("s") or name
+                latest[owner] = max(latest.get(owner, 0), saved["t"])
+        watched = [known[k] for k in sorted(latest, key=lambda k: -latest[k]) if k in known and known[k].kind == kind]
+        liked = [known[k] for k in store.my_list if k in known and known[k].kind == kind]
+        place, sign = (self.loaded_source, store.profile.id, kind), ([t.id for t in watched[:7]], [t.id for t in liked[:5]], len(self.titles))
+        before = self.chosen.get(place, (None, []))
+        if before[0] == sign:
+            return
+        self.chosen = {**self.chosen, place: (sign, before[1] if watched or liked else [])}
+        if not watched and not liked:
+            return
+        library = self._library(kind)
+
+        def done(found, error):
+            now = self.chosen.get(place, (None, []))
+            if now[0] != sign:
+                return
+            if error:                      # réessaiera à la prochaine ouverture
+                self.chosen = {k: v for k, v in self.chosen.items() if k != place}
+                return
+            self.chosen[place] = sign, found
+            if found != now[1] and place[:2] == (self.loaded_source, self.store.profile.id):
+                self._refresh_rows()
+        self._run(f"pour toi {place} {time.monotonic()}", lambda: discover.for_you(library(), self.meta, key, kind, watched[:60], liked), done)
+
+    def _refresh_rows(self):
+        if self.mode == "home":
+            self.home.refresh()
+        elif self.mode in ("film", "serie") and self.vod.view == self.vod.HOME and not self.vod.stack.currentIndex():
+            self.vod.refresh()
+
+    def new_episodes(self, title) -> int:
+        return self.store.followed.get(f"{self.loaded_source}:serie:{title.id}", {}).get("new", 0) if title.kind == "serie" else 0
+
+    def followed(self) -> list:
+        """Les séries de « Ma liste » et celles que tu regardes."""
+        known = self.known_titles()
+        mine = [known[k] for k in self.store.my_list if k in known] + self.vod.resumed_among(known)
+        return list({t.id: t for t in mine if t.kind == "serie"}.values())[:60]
+
+    def titles_with_news(self) -> list:
+        return [t for t in self.followed() if self.new_episodes(t)]
+
+    def know_episodes(self, title, episodes):
+        """La fiche est ouverte : tout ce qui s'y trouve est connu."""
+        table, key = self.store.followed, f"{self.loaded_source}:serie:{title.id}"
+        now = {"n": len(episodes), "at": title.added, "new": 0}
+        if episodes and table.get(key) != now:
+            table.pop(key, None)
+            table[key] = now
+            for old in list(table)[:-400]:
+                del table[old]
+            self.save_library()
+
+    looked: dict = {}        # source et profil → dernière recherche
+
+    def ask_news(self):
+        source, profile = self.store.source(self.loaded_source), self.store.profile
+        if not source or source.kind == "m3u" or self.titles_of != source.id:       # une liste M3U devrait être relue en entier
+            return
+        rows, table = self.followed(), self.store.followed
+        place = source.id, profile.id, tuple(sorted(t.id for t in rows))
+        if not rows or time.time() - self.looked.get(place, 0) < 3600:
+            return
+        self.looked = {place: time.time()}
+        dated = source.kind == "xtream"
+        due = [t for t in rows if not (old := table.get(f"{source.id}:serie:{t.id}")) or not dated or t.added > old.get("at", 0)][:12]
+        copy = Source(**source.to_dict())
+
+        def work():
+            found = {}
+            for title in due:
+                try:
+                    found[title.id] = title.added, len(catalog.details(copy, title).episodes)
+                except sources.SourceError:
+                    continue
+            return found
+
+        def done(found, _error):
+            if not found or self.store.profile is not profile:
+                return
+            for number, (at, many) in found.items():
+                key = f"{source.id}:serie:{number}"
+                old = self.store.followed.get(key)
+                self.store.followed[key] = {"n": old["n"] if old else many, "at": at, "new": max(0, many - old["n"]) if old else 0}
+            self.save_library()
+            if self.loaded_source == source.id:
+                self._refresh_rows()
+        if due:
+            self._run(f"nouveaux épisodes {place[:2]}", work, done)
+
+    def resume_menu(self, title, at):
+        """Clic droit dans « Reprendre »."""
+        menu, key = QMenu(self), self.vod.key(title)
+        menu.addAction(tr("Voir la fiche"), lambda: self.open_title(title))
+        menu.addAction(tr("Retirer de « Reprendre »"), lambda: self.forget_resume(key))
+        mine = key in self.store.my_list
+        menu.addAction(tr("Retirer de ma liste") if mine else tr("Ajouter à ma liste"), lambda: self._list_title(key))
+        menu.exec(at)
+
+    def forget_resume(self, key):
+        self.store.unmark(key)
+        self.save_library()
+        self._refresh_rows()
+
+    def _list_title(self, key):
+        mine = self.store.my_list
+        mine.remove(key) if key in mine else mine.insert(0, key)
+        self.save_library()
+        self._refresh_rows()
+
+    # --- Synchronisation ---
+    syncing = False
+
+    def sync(self, say=None):
+        """Va voir chaque télé reliée, l'une après l'autre."""
+        peers = dict(self.share.peers)
+        if not peers or self.syncing:
+            if say:
+                say(tr("Aucune télé reliée.") if not peers else tr("Synchronisation déjà en cours."))
+            return
+        self.syncing = True
+        self.share.collect()
+        self.share.save()
+        packet, me = self.share.packet(), self.share.me
+
+        def work():
+            found, last = {}, None
+            for ident, peer in peers.items():
+                try:
+                    found[ident] = share.exchange(me, ident, peer, packet)
+                except sources.SourceError as error:
+                    last = error
+            return found, last
+
+        def done(result, error):
+            self.syncing = False
+            found, last = result or ({}, error)
+            changed = looks = 0
+            if found:
+                self.share.collect()                  # ce que tu as fait pendant l'échange
+                for ident, (state, address) in found.items():
+                    self.share.merge(state)
+                    if ident in self.share.peers:
+                        self.share.peers[ident].update(ip=address, quand=round(time.time() * 1000))
+                try:
+                    changed, looks = self.share.apply()
+                except OSError:
+                    self.info.setText(tr("Reprises non enregistrées : disque plein ou protégé ?"))
+            if changed:
+                self._shared(looks)
+            if say:
+                say(tr("C'est à jour.") if found and not last else str(last or error))
+        self._run("synchronisation", work, done)
+
+    def _shared(self, looks):
+        self._fav_size = -1
+        if self.film:
+            return
+        if looks:
+            self._refilter()
+        elif self.mode == "tv":
+            self.refresh_list()
+        else:
+            self._refresh_rows()
+        if self.vod.sheet.title and self.vod.stack.currentIndex() == 1:
+            self.vod.sheet.refresh()
+
+    def restored(self):
+        """Une sauvegarde vient d'être reprise."""
+        self._apply_settings()
+        self._show_profile()
+        self.shelves, self.chosen = {}, {}
+        self._show_source(self.store.current_source)
+        source = self.store.source(self.loaded_source)
+        if source and not source.updated_at:
+            self.update_source(quiet=True)
+        self.show_mode("home")
+
     def pick_category(self, view):
         """Choisit une ligne de la colonne de gauche, comme un clic."""
         for row in range(self.categories.count()):
@@ -1203,6 +1426,8 @@ class Window(QMainWindow):
 
         def done(result, error):
             if self._same_sheet(title, copy.id):
+                if not self.store.tmdb_key:
+                    self.ask_close(title, 0)
                 self.vod.sheet.fill(details=result or catalog.Details(
                     plot=tr("La source n'a pas donné la fiche : {0}").format(error) if error else ""))
                 self.ask_info(title, result)
@@ -1226,6 +1451,8 @@ class Window(QMainWindow):
             if self._same_sheet(title, source_id):
                 sheet = self.vod.sheet
                 sheet.fill(info=info)
+                if not sheet.close_titles.model.rows:
+                    self.ask_close(title, info.tmdb if info else 0)
                 if title.kind == "serie" and sheet.episodes:
                     sheet._season_changed()
         self._run(f"fiche {title.id} {time.monotonic()}",
@@ -1876,6 +2103,9 @@ class Window(QMainWindow):
                 self.channels.append(replace(channel, name=name, source_name=channel.name) if name else channel)
         self._group_qualities()
         order = self.store.settings["channel_order"]
+        if order == "source" and (chosen := self.store.order("tv")):
+            ranks = {name: i for i, name in enumerate(arrange(dict.fromkeys(c.group for c in self.channels), chosen))}
+            self.channels.sort(key=lambda c: ranks[c.group])
         if order == "nom":
             self.channels.sort(key=lambda c: fold(c.name))
         elif order == "numero":
@@ -2077,10 +2307,26 @@ class Window(QMainWindow):
         locked = self.store.is_locked(key)
         menu = QMenu(self)
         menu.addAction(tr("Masquer cette catégorie"), lambda: self._hide(key))
+        menu.addAction(tr("Mettre en premier"), lambda: self._put_first(group))
+        menu.addAction(tr("Choisir et ranger les catégories…"), self.open_categories)
         if self.store.code:
             menu.addAction(tr("Ne plus verrouiller") if locked else tr("Verrouiller par le code"),
                            lambda: self._lock(key, not locked))
         menu.exec(self.categories.viewport().mapToGlobal(place))
+
+    def _put_first(self, group):
+        kind = self.mode
+        rows = dict.fromkeys(c.group for c in self.all_channels) if kind == "tv" else dict.fromkeys(t.group for t in self.titles if t.kind == kind)
+        names = arrange(rows, self.store.order(kind))
+        self.store.set_order(kind, [group] + [n for n in names if n != group])
+        self.save_library()
+        self._refilter()
+
+    def open_categories(self, parent=None):
+        if not self.loaded_source or not self.guard():
+            return
+        if Categories(parent or self, self).exec() == QDialog.DialogCode.Accepted:
+            self._refilter()
 
     def _hide(self, key):
         if self.guard():
@@ -2228,6 +2474,7 @@ class Window(QMainWindow):
             menu.addAction(tr("Mettre à jour les films et séries"), lambda: self.update_catalog())
             if self.store.source(self.loaded_source).kind in ("xtream", "stalker"):
                 menu.addAction(tr("Infos de l'abonnement…"), self.show_account)
+            menu.addAction(tr("Renommer cette source…"), self.rename_source)
             menu.addAction(tr("Modifier cette source…"), lambda: self.add_source(True))
             menu.addAction(tr("Supprimer cette source…"), self.delete_source)
 
@@ -2237,6 +2484,15 @@ class Window(QMainWindow):
         dialog = AddSource(self, self.store.source(self.loaded_source) if edit is True else None)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_value:
             self._keep(*dialog.result_value)
+
+    def rename_source(self):
+        source = self.store.source(self.loaded_source)
+        if not source or not self.guard():
+            return
+        name, ok = QInputDialog.getText(self, tr("Renommer la source"), tr("Nom de cette source, par exemple Maison :"), text=source.name)
+        if ok and name.strip():
+            source.name = name.strip()[:40]
+            self._show_source(source.id, self.all_channels)
 
     def _keep(self, source, channels, skipped):
         source.updated_at = time.time()
@@ -2744,7 +3000,7 @@ class Window(QMainWindow):
         own = [k for k in self.store.favorites if k.startswith(self.loaded_source + ":")]
         entries = [(tr("Toutes les chaînes"), self.ALL, len(self.channels)),
                    (tr("Favoris"), self.FAVORITES, len(own)), (tr("Récentes"), self.RECENTS, None)]
-        entries += [(tr(name), name, number) for name, number in counts.items()]
+        entries += [(tr(name), name, counts[name]) for name in arrange(counts, self.store.order("tv"))]
         content = self.channels
         if self.mode == "home":
             self.categories.blockSignals(False)
@@ -2774,7 +3030,8 @@ class Window(QMainWindow):
                         (tr("Reprendre"), page.RESUME, None), (tr("Ma liste"), page.MINE, None),
                         (tr("Tous les films") if film else tr("Toutes les séries"), page.ALL, len(content)),
                         (tr("Catégories de ta source"), None, None)]
-            entries += [(tr(n), n, c) for n, c in Counter(t.group for t in content).items()]
+            groups = Counter(t.group for t in content)
+            entries += [(tr(n), n, groups[n]) for n in arrange(groups, self.store.order(self.mode))]
         for label, view, number in entries if content else []:
             item = QListWidgetItem(label if number is None else f"{label}  ·  {number}")
             item.setData(Qt.ItemDataRole.UserRole, view)
@@ -2899,6 +3156,8 @@ class Window(QMainWindow):
             self._fill_quality(menu.addMenu(tr("Qualité")), now)
         menu.addAction(tr("Ouvrir dans un autre lecteur"), lambda: self.open_outside(channel.url, channel.name))
         menu.addAction(tr("Renommer…"), lambda: self._rename_channel(channel))
+        if self.before:
+            menu.addAction(tr("Revenir à {0}").format(self.before[1].name.replace("&", "&&")) + "\t" + tr("Retour arrière"), self.previous_channel)
         menu.addAction(tr("Masquer cette chaîne"), lambda: self._hide(self.key(channel)))
         menu.exec(self.list.viewport().mapToGlobal(place))
 
@@ -2916,6 +3175,38 @@ class Window(QMainWindow):
                 and not self.is_playing(channel) and self.store.settings["one_click"]:
             self.open_channel(channel)
 
+    # --- Chaîne d'avant, et numéros au clavier ---
+    before = None            # (source, chaîne) regardée juste avant
+    last = None
+    typed = ""
+
+    def previous_channel(self):
+        if self.before and self.before[0] == self.loaded_source and self.mode == "tv" and not self.film and not self.multi.on:
+            self.play(self.before[1])
+
+    def by_number(self, number):
+        """Le numéro donné par la source ; sinon, la place dans la liste."""
+        rows = self.channels
+        if any(c.number for c in rows):
+            return next((c for c in rows if c.number == number or any(v.number == number for v in self.family(c))), None)
+        return rows[number - 1] if 0 < number <= len(rows) else None
+
+    def _digit(self, digit):
+        if self.mode != "tv" or self.film or self.multi.on or not self.channels:
+            return
+        self.typed = (self.typed + str(digit))[-5:]
+        found = self.by_number(int(self.typed))
+        self.number_bubble.number.setText(self.typed)
+        self.number_bubble.name.setText(found.name if found else tr("Aucune chaîne à ce numéro"))
+        self.number_bubble.settle(self.stage, 2.6)
+        self.number_timer.start()
+
+    def _open_number(self):
+        number, self.typed = int(self.typed or 0), ""
+        if channel := self.by_number(number):
+            self.number_bubble.hide()
+            self.play(self.usual(channel))
+
     # --- Lecture ---
     def play(self, channel, source_id=None):
         if not self.player.available:
@@ -2928,6 +3219,9 @@ class Window(QMainWindow):
             return
         self._leave_replay()
         self.playing = (source_id or self.loaded_source, channel)
+        if self.last and self._line(self.last[1]).id != self._line(channel).id:
+            self.before = self.last
+        self.last = self.playing
         self.now.setText(channel.name)
         self.setWindowTitle(f"{channel.name} – {APP_NAME}")
         source = self.store.source(self.playing[0])
@@ -3010,6 +3304,7 @@ class Window(QMainWindow):
         self.playing = None
         self.player.stop()
         if was_film:
+            QTimer.singleShot(1500, self.sync)
             self._layout()
             self.vod.sheet.refresh()
             self.vod.compute_places()

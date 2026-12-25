@@ -42,6 +42,9 @@ public class MainActivity extends Activity {
     private Guide guide;
     private Recorder recorder;
     private Updater updater;
+    private Link link;
+    private volatile byte[] backup;                    // fichier reçu du téléphone, en attente du mot de passe
+    private int spoken = -1;
     private boolean longPress, okDown;
 
     @Override
@@ -56,6 +59,7 @@ public class MainActivity extends Activity {
         guide = new Guide(this);
         recorder = new Recorder(this);
         updater = new Updater(this);
+        link = new Link(this);
         try {
             page = new WebView(this);
         } catch (RuntimeException missing) {        // composant « Android System WebView » absent ou en cours de mise à jour
@@ -162,8 +166,34 @@ public class MainActivity extends Activity {
             case KeyEvent.KEYCODE_MEDIA_NEXT: return "suivant";
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_INFO: return "menu";
-            default: return null;
+            case KeyEvent.KEYCODE_LAST_CHANNEL: return "avant";
+            default:
+                if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) return String.valueOf(code - KeyEvent.KEYCODE_0);
+                if (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9) return String.valueOf(code - KeyEvent.KEYCODE_NUMPAD_0);
+                return null;
         }
+    }
+
+    // --- Voix ---
+    private static Intent speech() {
+        Intent listen = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        listen.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        return listen;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 7 || spoken < 0) return;
+        java.util.ArrayList<String> heard = result == RESULT_OK && data != null ? data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS) : null;
+        tell("saisie", pack("id", spoken, "texte", heard == null || heard.isEmpty() ? JSONObject.NULL : heard.get(0)));
+        spoken = -1;
+    }
+
+    /** Le téléphone a envoyé une sauvegarde. */
+    void received(byte[] file) {
+        backup = file;
+        tell("sauvegarde", pack("recu", true));
     }
 
     // --- Vie de l'application ---
@@ -173,6 +203,7 @@ public class MainActivity extends Activity {
         recorder.release();
         player.stop();                                 // rend la connexion de l'abonnement
         closePhone();
+        link.wake(false);
         if (page != null) {
             page.evaluateJavascript("evenement('cache',{})", null);
             page.onPause();
@@ -183,6 +214,7 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (page != null) page.onResume();
+        link.wake(true);
     }
 
     @Override
@@ -431,15 +463,128 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String telephone() {
+            return page(null, false);
+        }
+
+        private String page(byte[] file, boolean wanted) {
             closePhone();
             try {
-                PhoneServer started = new PhoneServer(MainActivity.this);
+                PhoneServer started = new PhoneServer(MainActivity.this, file, wanted);
                 synchronized (MainActivity.this) { phone = started; }
                 return started.address();
             } catch (IOException error) {
                 return "";
             }
         }
+
+        // --- Voix ---
+        @JavascriptInterface
+        public boolean peutParler() { return speech().resolveActivity(getPackageManager()) != null; }
+
+        @JavascriptInterface
+        public void parle(final int id, final String title, final String language) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    spoken = id;
+                    try {
+                        startActivityForResult(speech().putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, language)
+                                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, title), 7);
+                    } catch (RuntimeException absent) {        // aucun micro, ou service refusé
+                        spoken = -1;
+                        tell("saisie", pack("id", id, "texte", JSONObject.NULL));
+                    }
+                }
+            });
+        }
+
+        // --- Sauvegarde ---
+        /** Chiffre puis propose le fichier au téléphone ; l'adresse arrive par l'événement « sauvegarde ». */
+        @JavascriptInterface
+        public void sauve(final String text, final String password) {
+            new Thread("sauvegarde") {
+                @Override
+                public void run() {
+                    String address = "";
+                    try {
+                        address = page(Crypt.file(password, text), false);
+                    } catch (IOException failed) {
+                        // adresse vide
+                    } catch (java.security.GeneralSecurityException failed) {
+                        // adresse vide
+                    }
+                    tell("sauvegarde", pack("adresse", address));
+                }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public String attendSauvegarde() {
+            backup = null;
+            return page(null, true);
+        }
+
+        @JavascriptInterface
+        public void ouvreSauvegarde(final String password) {
+            final byte[] file = backup;
+            new Thread("sauvegarde") {
+                @Override
+                public void run() {
+                    try {
+                        if (file == null) return;
+                        tell("sauvegarde", pack("texte", Crypt.unfile(password, file)));
+                        backup = null;
+                    } catch (IOException broken) {
+                        tell("sauvegarde", pack("erreur", true));
+                    } catch (java.security.GeneralSecurityException wrong) {
+                        tell("sauvegarde", pack("erreur", true));
+                    }
+                }
+            }.start();
+        }
+
+        // --- Appareils de la maison ---
+        @JavascriptInterface
+        public String appareils() { return link.list(); }
+
+        @JavascriptInterface
+        public String invite() {
+            String code = link.invite();
+            return pack("code", code, "ip", PhoneServer.home(), "nom", link.name()).toString();
+        }
+
+        @JavascriptInterface
+        public void finInvite() { link.uninvite(); }
+
+        @JavascriptInterface
+        public void oublieAppareil(String id) { link.forget(id); }
+
+        @JavascriptInterface
+        public void chercheAppareils() {
+            new Thread("lien") {
+                @Override
+                public void run() { tell("appareils", link.search()); }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public void relie(final String address, final String code) {
+            new Thread("lien") {
+                @Override
+                public void run() { tell("relie", link.join(address, code)); }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public void synchroVers(final String id, final String state) {
+            new Thread("lien") {
+                @Override
+                public void run() { tell("synchroRecue", link.call(id, state)); }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public void synchroRepond(int id, String text) { link.answer(id, text); }
 
         @JavascriptInterface
         public void finTelephone() { closePhone(); }

@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from eclatv import i18n
+from eclatv import i18n, sources
 from eclatv.i18n import tr
 from eclatv.catalog import Title, clean, marks
 from eclatv.models import fold
@@ -165,6 +165,43 @@ def likely(titles: list[Title], wanted: list[dict]) -> list[Title]:
         return titles
     numbers = {r.get("id") for r in wanted}
     return [t for t in titles if t.tmdb in numbers]
+
+
+def suggestions(meta, key: str, kind: str, number: int) -> list[dict]:
+    """Ce que TMDB rapproche de ce titre."""
+    path = f"/{'movie' if kind == 'film' else 'tv'}/{number}"
+    found = meta.ranking(f"{path}/recommendations", key, 3, 14)
+    return found if len(found) >= 20 else found + meta.ranking(f"{path}/similar", key, 2, 14)
+
+
+def similar(library: Library, meta, key: str, title: Title, number: int) -> list[Title]:
+    """Les titres proches présents dans l'abonnement ; sans fiche, les mieux notés de la même catégorie."""
+    own = {t.id for t in library.versions(title)}
+    found = []
+    if key and number:
+        try:
+            found = library.matched(suggestions(meta, key, title.kind, number))
+        except sources.SourceError:
+            pass
+    if len(found) < 6:
+        near = sorted((t for t in library.titles if t.group == title.group), key=lambda t: -(t.rating if t.rating < 9.5 else 0))
+        found = library.once(found + near[:40])
+    return [t for t in found if t.id not in own][:30]
+
+
+def for_you(library: Library, meta, key: str, kind: str, watched: list[Title], liked: list[Title]) -> list[Title]:
+    """D'après ce que tu as regardé et ta liste. Le plus récent compte le plus."""
+    seen = {t.id for t in watched}
+    points, rows = {}, {}
+    for place, title in enumerate(watched[:7] + [t for t in liked if t.id not in seen][:5]):
+        name, year = clean(title.name)
+        number = title.tmdb or meta.lookup(kind, name, title.year or year, 0, key, "").tmdb
+        for rank, row in enumerate(suggestions(meta, key, kind, number)[:40] if number else []):
+            rows[row["id"]] = row
+            points[row["id"]] = points.get(row["id"], 0) + (1 - place * .05) * (1 - rank / 60)
+    known = {v.id for t in watched + liked for v in library.versions(t)}
+    found = library.matched(sorted(rows.values(), key=lambda r: -points[r["id"]]))
+    return [t for t in found if t.id not in known][:40]
 
 
 def local(library: Library, kind: str) -> Rows:

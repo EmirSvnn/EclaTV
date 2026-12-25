@@ -38,6 +38,11 @@ def language_tag(name: str) -> str:
     return (match.group(1) or match.group(2)) if match else ""
 
 
+def short(quality: str) -> str:
+    """« 4K Dolby Vision » → « 4K DV »"""
+    return quality.replace("Dolby Vision", "DV")
+
+
 def round_picture(p: QPainter, box: QRect, pixmap, radius: int = 8) -> None:
     """Remplit « box » avec l'image, coupée au besoin, coins arrondis."""
     path = QPainterPath()
@@ -133,22 +138,15 @@ class PosterDelegate(QStyledItemDelegate):
             p.setPen(QColor(SOFT))
             p.drawText(box.adjusted(12, 12, -12, -12),
                        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, clean(title.name)[0])
-        if title.rating and self.page.window.store.settings["ratings"]:
-            badge = QRect(box.left() + 10, box.top() + 10, 40, 24)
+        quality = short(self.quality(title)) if self.page.window.store.settings["badges"] else ""
+        if fresh := self.page.window.new_episodes(title):
+            text = tr("{0} nouveaux").format(fresh) if fresh > 1 else tr("Nouveau")
+            badge = QRect(box.left() + 10, box.top() + 10, p.fontMetrics().horizontalAdvance(text) + 18, 24)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 175))
+            p.setBrush(QColor("#ff7a66"))
             p.drawRoundedRect(badge, 9, 9)
-            p.setPen(QColor(TEXT))
-            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, f"{title.rating:.1f}".replace(".", comma()))
-        quality = self.quality(title) if self.page.window.store.settings["badges"] else ""
-        if quality:
-            width = p.fontMetrics().horizontalAdvance(quality) + 18
-            badge = QRect(box.left() + 10, box.bottom() - 42, width, 24)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 190))
-            p.drawRoundedRect(badge, 9, 9)
-            p.setPen(QColor("#ffb357"))
-            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, quality)
+            p.setPen(QColor("#2b0a05"))
+            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
         done, seen = self.page.state(title)
         if seen:
             badge = QRect(box.right() - 45, box.top() + 10, 36, 24)
@@ -170,11 +168,24 @@ class PosterDelegate(QStyledItemDelegate):
         p.setPen(QColor(TEXT))
         p.drawText(QRect(box.left(), box.bottom() + 9, CARD_W, 20), Qt.AlignmentFlag.AlignVCenter,
                    p.fontMetrics().elidedText(clean(title.name)[0], Qt.TextElideMode.ElideRight, CARD_W))
+        # Sous l'affiche, jamais dessus : note, année, puis qualité à droite.
+        left, room = box.left(), CARD_W
+        if quality:
+            width = p.fontMetrics().horizontalAdvance(quality)
+            p.setPen(QColor("#ffb357"))
+            p.drawText(QRect(box.left() + CARD_W - width, box.bottom() + 29, width, 18), Qt.AlignmentFlag.AlignVCenter, quality)
+            room -= width + 8
+        if title.rating and self.page.window.store.settings["ratings"]:
+            note = f"★ {title.rating:.1f}".replace(".", comma())
+            p.setPen(QColor("#ffcf5c"))
+            p.drawText(QRect(left, box.bottom() + 29, 60, 18), Qt.AlignmentFlag.AlignVCenter, note)
+            width = p.fontMetrics().horizontalAdvance(note) + 9
+            left, room = left + width, room - width
         p.setPen(QColor(SOFT))
-        p.drawText(QRect(box.left(), box.bottom() + 29, CARD_W, 18), Qt.AlignmentFlag.AlignVCenter,
+        p.drawText(QRect(left, box.bottom() + 29, max(0, room), 18), Qt.AlignmentFlag.AlignVCenter,
                    p.fontMetrics().elidedText("  ·  ".join(
                        str(x) for x in (title.year, language_tag(title.name)) if x) or title.group,
-                                              Qt.TextElideMode.ElideRight, CARD_W))
+                                              Qt.TextElideMode.ElideRight, max(0, room)))
         p.restore()
 
 
@@ -555,13 +566,22 @@ class Sheet(QScrollArea):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._episode_menu)
         layout.addWidget(self.list)
+        from eclatv.home_view import Shelf          # home_view a lui-même besoin de ce fichier
+        self.close_titles = Shelf(tr("Titres similaires"), PosterDelegate(page), CARD_H + 66, lambda t: clean(t.name)[0], page.open)
+        self.close_titles.fill([])
+        layout.addWidget(self.close_titles)
         layout.addStretch()
+
+    def show_close(self, titles):
+        self.close_titles.strip.horizontalScrollBar().setValue(0)
+        self.close_titles.fill(titles)
 
     # --- Contenu ---
     def open(self, title: Title):
         self.title, self.details, self.info, self.seasons = title, None, None, {}
         self.show_format(None)
         self.show_versions([])
+        self.show_close([])
         self.films = ()
         self.saga.hide()
         self.model.show([])
@@ -580,6 +600,7 @@ class Sheet(QScrollArea):
         self.info = info or self.info
         if first and self.title.kind == "serie":
             self._fill_seasons()
+            self.page.window.know_episodes(self.title, self.episodes)
         self.refresh()
 
     def show_versions(self, titles):
@@ -660,7 +681,7 @@ class Sheet(QScrollArea):
         if not self.episodes:
             return None
         dated = [(store.progress[k]["t"], i) for i, e in enumerate(self.episodes)
-                 if (k := self.episode_key(e)) in store.progress]
+                 if (k := self.episode_key(e)) in store.progress and not store.progress[k].get("hide")]
         if not dated:
             return self.episodes[0]
         last = max(dated)[1]
@@ -841,7 +862,7 @@ class Sheet(QScrollArea):
             if seen:
                 store.mark(self.episode_key(episode), 0, episode.seconds, True, self.key())
             else:
-                store.progress.pop(self.episode_key(episode), None)
+                store.unmark(self.episode_key(episode), self.key())
         self.page.window.save_library()
         self.refresh()
 
@@ -889,7 +910,7 @@ class Sheet(QScrollArea):
     def _seen(self):
         store = self.page.window.store
         if store.seen(self.key()):
-            store.progress.pop(self.key(), None)
+            store.unmark(self.key())
         else:
             store.mark(self.key(), 0, 0, True)
         self.page.window.save_library()
@@ -1142,9 +1163,11 @@ class VodPage(QWidget):
         latest: dict[str, tuple] = {}
         for key, saved in self.window.store.progress.items():
             owner = saved.get("s") or key
-            latest[owner] = max(latest.get(owner, (0, False)), (saved["t"], bool(saved["seen"])))
-        found = [(at, k) for k, (at, seen) in latest.items()
-                 if k in known and (known[k].kind == "serie" or not seen)]
+            if saved.get("hide") and owner != key:
+                continue                             # un épisode remis « non vu » ne dit rien de la série
+            latest[owner] = max(latest.get(owner, (0, False, False)), (saved["t"], bool(saved.get("hide")), bool(saved["seen"])))
+        found = [(at, k) for k, (at, hidden, seen) in latest.items()
+                 if not hidden and k in known and (known[k].kind == "serie" or not seen)]
         return [known[k] for _, k in sorted(found, reverse=True)]
 
     def refresh(self):

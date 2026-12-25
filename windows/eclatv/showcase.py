@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButt
 from eclatv.i18n import tr
 from eclatv import extras
 from eclatv.discover import GENRES
-from eclatv.home_view import Hero, Shelf, under
+from eclatv.home_view import Hero, Shelf, settle, under
 from eclatv.scenery import blurred
 from eclatv.theme import MINT
 from eclatv.vod_view import CARD_H, ROLE, ListModel, PosterDelegate, TopDelegate, clean, round_picture
@@ -98,7 +98,9 @@ class Showcase(QWidget):
 
         def shelf(title, view):
             return Shelf(title, cards, CARD_H + 66, name, vod.open, lambda: vod.window.pick_category(view), self.hero.point)
-        self.resume = shelf(tr("Reprendre"), vod.RESUME)
+        self.resume = Shelf(tr("Reprendre"), cards, CARD_H + 66, name, vod.open, lambda: vod.window.pick_category(vod.RESUME), self.hero.point,
+                            vod.window.resume_menu)
+        self.you = Shelf(tr("Pour toi"), cards, CARD_H + 66, name, vod.open, None, self.hero.point)
         self.top = Shelf(tr("Top 10 cette semaine"), TopDelegate(vod), CARD_H + 66, name, vod.open, None, self.hero.point)
         self.themes = Shelf(tr("Thèmes"), GenreDelegate(vod), 128, lambda g: g[1], vod.open_genre, lambda: vod.window.pick_category(vod.THEMES))
         self.daily = [Shelf("", cards, CARD_H + 66, name, vod.open, None, self.hero.point) for _ in range(3)]
@@ -117,14 +119,16 @@ class Showcase(QWidget):
         line.addWidget(self.button)
         self.source = QLabel(tr("Classements : TMDB. This product uses the TMDB API but is not endorsed or certified "
                              "by TMDB."), objectName="soft", wordWrap=True)
-        self.parts = (self.resume, self.top, self.trending, self.best, self.year, self.genres, self.themes, *self.daily, self.fresh, self.mine)
-        rows = QVBoxLayout()
+        self.named = {"Reprendre": [self.resume], "Pour toi": [self.you], "Top 10 cette semaine": [self.top], "En tendance cette semaine": [self.trending],
+                      "Les mieux notés": [self.best], "Sortis cette année": [self.year], "Genres": [self.genres], "Thèmes": [self.themes, *self.daily],
+                      "Récemment ajoutés": [self.fresh], "Ma liste": [self.mine]}
+        self.parts = [p for parts in self.named.values() for p in parts]
+        rows = self.column = QVBoxLayout()
         rows.setContentsMargins(36, 0, 20, 30)
         rows.setSpacing(24)
         for part in self.parts:
             rows.addWidget(part)
-            if part is self.best:
-                rows.addWidget(self.offer)
+        rows.addWidget(self.offer)
         rows.addWidget(self.source)
         self.area = under(self, self.hero, rows)
         self.window.signs.ready.connect(self.hero.refresh)
@@ -152,7 +156,10 @@ class Showcase(QWidget):
     def refresh(self):
         vod, rows = self.vod, self.vod.rows
         film = vod.kind == "film"
+        settle(self.column, self.named, self.window, vod.kind)
         keep = vod.unseen
+        self.you.fill([t for t in keep(self.window.picks().get(vod.kind, [])) if self.window.allowed(t.kind, t.group)])
+        self.window.ask_picks(vod.kind)
         resumed = vod.resumed()[:20]
         self.year.heading.setText(tr("Sortis cette année") if film else tr("Nouvelles cette année"))
         self.resume.fill(resumed)

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButt
 from eclatv.i18n import comma, tr
 from eclatv import APP_NAME, motion
 from eclatv.catalog import Title, clean
+from eclatv.categories_view import arrange
 from eclatv.scenery import paint_scene
 from eclatv.theme import CORAL, LINE, MINT, RAISED, SOFT, TEXT, icon
 from eclatv.vod_view import CARD_H, ROLE, ListModel, PosterDelegate, TopDelegate, length, round_picture
@@ -102,7 +103,9 @@ def follow(view, point):
 
 
 class Shelf(QWidget):
-    def __init__(self, title, delegate, height, label, action, more=None, point=None):
+    off = False                 # masquée dans « Catégories affichées »
+
+    def __init__(self, title, delegate, height, label, action, more=None, point=None, menu=None):
         super().__init__()
         self.model = ListModel(label, self)
         self.strip = Strip(delegate, height, self.model)
@@ -111,6 +114,10 @@ class Shelf(QWidget):
         self.strip.activated.connect(lambda i: action(i.data(ROLE)))
         if point:
             follow(self.strip, point)
+        if menu:
+            self.strip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.strip.customContextMenuRequested.connect(lambda at: self.strip.indexAt(at).isValid() and menu(
+                self.strip.indexAt(at).data(ROLE), self.strip.viewport().mapToGlobal(at)))
         top = QHBoxLayout()
         top.setSpacing(2)
         self.heading = QLabel(title, objectName="heading")
@@ -138,7 +145,21 @@ class Shelf(QWidget):
     def fill(self, rows):
         if rows != self.model.rows:
             self.model.show(rows)
-        self.setVisible(bool(rows))
+        self.setVisible(bool(rows) and not self.off)
+
+
+def settle(column, parts, window, page) -> None:
+    """Met les rangées dans l'ordre choisi et retire celles que ce profil a masquées."""
+    order, hidden = window.store.order(f"r:{page}"), window.store.profile.hidden
+    names = arrange(parts, order)
+    for name, widgets in parts.items():
+        for widget in widgets:
+            widget.off = f"{window.loaded_source}:r:{page}:{name}" in hidden
+    wanted = [w for n in names for w in parts[n]]
+    if [column.itemAt(i).widget() for i in range(len(wanted))] != wanted:
+        for i, widget in enumerate(wanted):
+            column.removeWidget(widget)
+            column.insertWidget(i, widget)
 
 
 class Hero(QWidget):
@@ -389,17 +410,21 @@ class HomePage(QWidget):
         cards = PosterDelegate(window.vod)
         name = lambda t: clean(t.name)[0]
         shelf = lambda title: Shelf(title, cards, CARD_H + 66, name, window.open_title, point=self.hero.point)
-        self.resume, self.mine = shelf(tr("Reprendre")), shelf(tr("Ma liste"))
+        self.resume = Shelf(tr("Reprendre"), cards, CARD_H + 66, name, window.open_title, point=self.hero.point, menu=window.resume_menu)
+        self.new, self.you, self.mine = shelf(tr("Nouveaux épisodes")), shelf(tr("Pour toi")), shelf(tr("Ma liste"))
         self.films, self.series = shelf(tr("Nouveaux films")), shelf(tr("Nouvelles séries"))
         tops = TopDelegate(window.vod)
         top = lambda title: Shelf(title, tops, CARD_H + 66, name, window.open_title, point=self.hero.point)
         self.top_films, self.top_series = top(tr("Top 10 des films cette semaine")), top(tr("Top 10 des séries cette semaine"))
         self.live = Shelf(tr("En ce moment"), LiveDelegate(self), 154, lambda c: c.name,
                           lambda c: window.open_channel(c))
-        rows = QVBoxLayout()
+        rows = self.column = QVBoxLayout()
         rows.setContentsMargins(36, 0, 20, 30)
         rows.setSpacing(24)
-        self.parts = (self.resume, self.live, self.top_films, self.top_series, self.mine, self.films, self.series)
+        self.named = {"Reprendre": [self.resume], "Nouveaux épisodes": [self.new], "Chaînes favorites": [self.live], "Pour toi": [self.you],
+                      "Top 10 des films cette semaine": [self.top_films], "Top 10 des séries cette semaine": [self.top_series],
+                      "Ma liste": [self.mine], "Films ajoutés récemment": [self.films], "Séries ajoutées récemment": [self.series]}
+        self.parts = [p for parts in self.named.values() for p in parts]
         for part in self.parts:
             rows.addWidget(part)
         self.area = under(self, self.hero, rows)
@@ -417,6 +442,7 @@ class HomePage(QWidget):
         window = self.window
         vod, store = window.vod, window.store
         vod.compute_places()
+        settle(self.column, self.named, window, "accueil")
         mine = lambda rows: [t for t in rows if window.allowed(t.kind, t.group)]
         known = window.known_titles()
         resumed = mine(vod.resumed_among(known))[:20]
@@ -432,6 +458,14 @@ class HomePage(QWidget):
         self.top_films.fill(allowed(tops[0]) if tops else [])
         self.top_series.fill(allowed(tops[1]) if tops else [])
         window.ask_tops()
+        self.new.fill(mine(window.titles_with_news())[:30])
+        picks = window.picks()
+        films_you, series_you = mine(picks.get("film", [])), mine(picks.get("serie", []))
+        mixed = [t for i in range(24) for t in (films_you[i:i + 1] + (series_you[i // 2:i // 2 + 1] if not i % 2 else []))]
+        self.you.fill(mixed[:36])
+        window.ask_news()
+        for kind in ("film", "serie"):
+            window.ask_picks(kind)
         # À la une : ce qu'on a commencé, puis les nouveautés les mieux notées.
         best = sorted((t for t in films[:16] + series[:12] if t.poster and t not in resumed),
                       key=lambda t: -t.rating)

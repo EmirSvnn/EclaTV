@@ -2,8 +2,8 @@
 setlocal
 cd /d "%~dp0"
 set "ENVDIR=%LOCALAPPDATA%\EclaTV-python"
-if not exist "%ENVDIR%\pret-2.txt" if exist "%LOCALAPPDATA%\Mirador-python\pret-2.txt" set "ENVDIR=%LOCALAPPDATA%\Mirador-python"
-if exist "%ENVDIR%\pret-2.txt" goto lancer
+if not exist "%ENVDIR%\pret-3.txt" if exist "%LOCALAPPDATA%\Mirador-python\pret-3.txt" set "ENVDIR=%LOCALAPPDATA%\Mirador-python"
+if exist "%ENVDIR%\pret-3.txt" goto lancer
 echo Installation de EclaTV. Cela peut prendre quelques minutes.
 echo.
 set "PY=py -3"
@@ -11,7 +11,7 @@ set "PY=py -3"
 %PY% -c "import sys; sys.exit(sys.version_info < (3, 10) or sys.maxsize < 2**32)" || goto pas_python
 %PY% -m venv "%ENVDIR%" || goto echec
 "%ENVDIR%\Scripts\python.exe" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt || goto echec
-echo ok> "%ENVDIR%\pret-2.txt"
+echo ok> "%ENVDIR%\pret-3.txt"
 :lancer
 "%ENVDIR%\Scripts\python.exe" -m eclatv
 pause

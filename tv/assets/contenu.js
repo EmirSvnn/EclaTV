@@ -6,16 +6,18 @@ function dessineAffiche(c, t) {
   if (t.genre === "tuile") { const i = el("div", "image tuile", t.nom); i.style.height = (h - 1.4) + "rem"; c.appendChild(i); return; }
   const i = el("div", "image", t.nom), haute = t.genre === "saga";
   const nu = this && this.nu;                 // sous la vitrine, le titre est déjà écrit en grand
-  i.style.height = (h - (nu ? 1.4 : 4.3)) + "rem";
+  const petits = t.genre === "film" || t.genre === "serie", sous1 = [];
+  i.style.height = (h - (nu ? petits ? 3.2 : 1.4 : 4.3)) + "rem";
   poseImage(i, afficheDe(t));
-  if (t.note > 0 && R.notes) i.appendChild(el("div", "note", String(Math.round(t.note * 10) / 10).replace(".", langueApp === "en" ? "." : ",")));
-  if (R.pastilles && (t.genre === "film" || t.genre === "serie")) { const z = (rayons[t.genre] || {}).pret, m = z && !ecran.seul ? z.image(t) : laMarque(t).image; if (m) i.appendChild(el("div", "note qualite", m)); }
+  if (t.note > 0 && R.notes) sous1.push(el("b", "etoiles", "★ " + String(Math.round(t.note * 10) / 10).replace(".", langueApp === "en" ? "." : ",")));
+  if (R.pastilles && petits) { const z = (rayons[t.genre] || {}).pret, m = z && !ecran.seul ? z.image(t) : laMarque(t).image; if (m) sous1.push(el("b", "or", m.replace("Dolby Vision", "DV"))); }      // sous l'image : l'affiche reste entière
+  if (t.genre === "serie" && nouveaux[t.id]) i.appendChild(el("div", "note neuf", nouveaux[t.id] > 1 ? T("{0} nouveaux", nouveaux[t.id]) : "Nouveau"));
   const r = reprises[cleTitre(t)];
   if (r && r.vu && t.genre === "film") i.appendChild(el("div", "note droite", "✓"));
   else if (r && r.duree && t.genre === "film") i.appendChild(barre(100 * r.place / r.duree));
   c.appendChild(i);
-  if (nu) return;
-  const s = el("div", "sous"); s.style.top = (h - 3.3) + "rem"; s.appendChild(el("div", "coupe", t.nom)); s.appendChild(el("div", "coupe doux", haute ? T("{0} films", t.films.length) : t.role || t.an || ""));
+  if (nu) { if (sous1.length) { const s = el("div", "sous faits1"); s.style.top = (h - 2.1) + "rem"; sous1.forEach(x => s.appendChild(x)); c.appendChild(s); } return; }
+  const s = el("div", "sous"), d1 = el("div", "coupe doux", haute ? T("{0} films", t.films.length) : t.role || t.an || ""); s.style.top = (h - 3.3) + "rem"; s.appendChild(el("div", "coupe", t.nom)); sous1.forEach(x => { d1.appendChild(document.createTextNode("  ")); d1.appendChild(x); }); s.appendChild(d1);
   c.appendChild(s);
 }
 function barre(p) { const b = el("div", "barre"), v = el("i"); v.style.width = Math.max(0, Math.min(100, p)) + "%"; b.appendChild(v); return b; }
@@ -49,7 +51,7 @@ function favori(t) {
   avis(favoris[k] ? (tv ? "Ajouté aux favoris" : "Ajouté à ta liste") : (tv ? "Retiré des favoris" : "Retiré de ta liste"));
 }
 const mesFavoris = g => Object.values(favoris).filter(t => t.genre === g).sort((a, b) => b.quand - a.quand);
-const enCours = g => Object.values(reprises).filter(r => r.t && r.t.genre === g && !r.vu).sort((a, b) => b.quand - a.quand).map(r => r.t);
+const enCours = g => Object.values(reprises).filter(r => r.t && r.t.genre === g && !r.vu && !r.cache).sort((a, b) => b.quand - a.quand).map(r => r.t);
 function menuChaine(t, apres) {
   choix(t.nom, [["Regarder", () => regarde(t)], [favoris[cleTitre(t)] ? "Retirer des favoris" : "Ajouter aux favoris", () => { favori(t); apres(); }], ["Programmes", () => carteChaine(t)],
     ["Enregistrer 1 heure", () => enregistre(t, (enCeMoment(t) || {}).nom || t.nom, Date.now() / 1000, Date.now() / 1000 + 3600)]]);
@@ -106,7 +108,7 @@ function rangees(rangs, o) {
     bloc.appendChild(el("h2", "", r.nom)); bande.appendChild(bloc);
     const z = new Liste({parent: bloc, x: 0, y: 2.6, l: l - .2, h, cl: tv ? 22 : carte ? 27 : tuile ? 19 : r.top ? 18.4 : 13.6, ch: h, sens: "x", espace: tv || carte ? 1 : 0, nu: true, survol: t => { if (o.vitrine) o.vitrine.montre(t); },
       dessine: tv || carte ? (c, t) => { if (tv) dessineChaine(c, t, 0, true); else dessineRencontre(c, t); c.style.height = (h - 2.2) + "rem"; c.style.top = "1rem"; c.style.left = (parseFloat(c.style.left) + .7) + "rem"; } : r.top ? dessineTop : dessineAffiche,
-      ok: t => tuile || saga ? t.ouvre() : tv ? regarde(t, r.objets) : carte ? ouvreRencontre(t) : fiche(t), long: t => { if (tv) menuChaine(t, () => z.redessine()); else if (!carte && !tuile && !saga) { favori(t); z.redessine(); } }, clic: q => vise(q)});
+      ok: t => tuile || saga ? t.ouvre() : tv ? regarde(t, r.objets) : carte ? ouvreRencontre(t) : fiche(t), long: t => { if (tv) menuChaine(t, () => z.redessine()); else if (r.nom === "Reprendre") menuReprise(t, () => { r.objets.splice(r.objets.indexOf(t), 1); if (r.objets.length) z.montre(r.objets, z.i); else va(ecran.nom); }); else if (!carte && !tuile && !saga) { favori(t); z.redessine(); } }, clic: q => vise(q)});
     z.montre(r.objets, 0);
     z.haut0 = ici; z.bloc = bloc; z.nomme = r.nom;
     if (k === undefined) zones.push(z);
@@ -182,15 +184,18 @@ async function accueil(mien) {
   attente.remove();
   const maintenant = Date.now() / 1000;
   const dates = t => reprises[cleTitre(t)].quand;
-  const rangs = [{nom: "Reprendre", objets: enCours("film").concat(enCours("serie")).sort((a, b) => dates(b) - dates(a)).slice(0, 30)}, {nom: "Chaînes favorites", objets: mesFavoris("tv")},
+  const rangs1 = [{nom: "Reprendre", objets: enCours("film").concat(enCours("serie")).sort((a, b) => dates(b) - dates(a)).slice(0, 30)}, {nom: "Chaînes favorites", objets: mesFavoris("tv")},
     {nom: "En direct et à venir", objets: jour.filter(x => x.a > maintenant && x.de < maintenant + 43200 && !x.encore).slice(0, 20)}, {nom: "Top 10 des films cette semaine", objets: tf.slice(0, 10), top: true}, {nom: "Top 10 des séries cette semaine", objets: ts.slice(0, 10), top: true},
-    {nom: "Ma liste", objets: mesFavoris("film").concat(mesFavoris("serie"))}, {nom: "Films ajoutés récemment", objets: rf.slice(0, 60)}, {nom: "Séries ajoutées récemment", objets: rs.slice(0, 60)}];
+    {nom: "Ma liste", objets: mesFavoris("film").concat(mesFavoris("serie"))}, {nom: "Films ajoutés récemment", objets: rf.slice(0, 60)}, {nom: "Séries ajoutées récemment", objets: rs.slice(0, 60)}], ordre1 = rangsPerso("accueil", RANGS_ACCUEIL.map(n => rangs1.find(r => r.nom === n) || {nom: n, objets: []})), rangs = ordre1.filter(r => r.objets.length);
   if (!rangs.some(r => r.objets.length)) { message("Tes favoris et ce que tu commences à regarder s'afficheront ici.", 0, 5); return vise(boutons($("ecran"), 0, 11, [["Voir les chaînes", () => va("tv")]])); }
   const z = rangees(rangs, {haut: VITRINE, l: 88, vitrine: faitVitrine(.7, 5.2, 60)});
   ecran.touche = z.touche;
   ecran.revient = () => { z.forEach(r => r.redessine()); vise(z.indexOf(ecran.derniereZone) >= 0 ? ecran.derniereZone : z[0]); };
   vise(z[0]);
   const place1 = () => { const i = z.findIndex(q => q.nomme === "Ma liste" || q.nomme === "Films ajoutés récemment"); return i < 0 ? z.length : i; };
+  /* « Nouveaux épisodes » et « Pour toi » arrivent après, à la place que tu leur as donnée. */
+  const glisse1 = (nom, objets) => { const k = ordre1.findIndex(r => r.nom === nom); if (k < 0 || !objets.length || !encore(mien)) return; const suivants = ordre1.slice(k + 1).map(r => r.nom), i = z.findIndex(q => suivants.indexOf(q.nomme) >= 0); z.insere({nom, objets}, i < 0 ? z.length : i); };
+  guetteEpisodes().then(l => glisse1("Nouveaux épisodes", l.slice(0, 30))); if (ordre1.some(r => r.nom === "Pour toi")) pourToiMelange().then(l => glisse1("Pour toi", l)).catch(() => {});
   for (const g of ["film", "serie"]) await themesDuJour(g, 1, 0, r => encore(mien) && z.insere(r, place1()));
 }
 const VITRINE = 20.8;                            // où commencent les rangées, sous la vitrine
@@ -198,7 +203,7 @@ const VITRINE = 20.8;                            // où commencent les rangées,
 /* --- Recherche --- */
 let mots = "";
 async function cherche(mien) {
-  const tete = boutons($("ecran"), 0, 5.2, [[mots ? "« " + mots.slice(0, 40) + " »  ·  " + T("changer") : "Taper un nom", async () => { const t = await saisie("Chaîne, film, série ou émission", mots); if (t !== null) { mots = t.trim(); va("cherche"); } }]]);
+  const tete = boutons($("ecran"), 0, 5.2, [[mots ? "« " + mots.slice(0, 40) + " »  ·  " + T("changer") : "Taper un nom", async () => { const t = await saisie("Chaîne, film, série ou émission", mots); if (t !== null) { mots = t.trim(); va("cherche"); } }]].concat(Natif.peutParler && Natif.peutParler() ? [["Parler", async () => { const t = await new Promise(r => { const n = ++numeroSaisie; attendus[n] = r; Natif.parle(n, T("Dis le nom d'une chaîne, d'un film ou d'une série"), CODES[langueApp]); }); if (t) { mots = t.trim(); va("cherche"); } }]] : []));
   vise(tete);
   if (!mots) return;
   const attente = message("Recherche…", 0, 11), voulu = sansAccent(mots).split(/\s+/);
@@ -233,7 +238,7 @@ async function parcours(genre) {
     survol(o) { m.cat = o.id; clearTimeout(minuteur); if (affichee !== o && o.id !== "decouvrir") minuteur = setTimeout(() => montre(o, 0), 300); },
     ok(o) { clearTimeout(minuteur); if (affichee === o && !charge1) entreDroite(); else montre(o, 0, true); }, long(o) { if (o.brut) menuCategorie(genre, o.brut); }, clic(l) { vise(l); }});
   const droite = new Liste(tv ? {parent: $("ecran"), x: 20.5, y: 5, l: 33, h: 46.5, cl: 33, ch: 5.2, espace: .5, dessine: dessineChaine, survol: apercu, ok: t => regarde(t, droite.objets), long: t => menuChaine(t, () => droite.redessine()), clic: l => vise(l)}
-    : {parent: $("ecran"), x: 20.6, y: 17.2, l: 67.4, h: 34.8, cl: 11.2, ch: 19.6, colonnes: 6, dessine: dessineAffiche, survol: t => vitrine.montre(t), ok: t => t.genre === "tuile" ? montre({id: "genre", nom: t.nom, retour: t.retour || "genres", charge: () => rayon(genre, t.id)}, 0, true) : t.genre === "saga" ? montre({id: "genre", nom: t.nom, retour: "sagas", charge: async () => t.films}, 0, true) : fiche(t), long: t => { if (t.genre === "film" || t.genre === "serie") { favori(t); droite.redessine(); } }, clic: l => vise(l)});
+    : {parent: $("ecran"), x: 20.6, y: 17.2, l: 67.4, h: 34.8, cl: 11.2, ch: 19.6, colonnes: 6, dessine: dessineAffiche, survol: t => vitrine.montre(t), ok: t => t.genre === "tuile" ? montre({id: "genre", nom: t.nom, retour: t.retour || "genres", charge: () => rayon(genre, t.id)}, 0, true) : t.genre === "saga" ? montre({id: "genre", nom: t.nom, retour: "sagas", charge: async () => t.films}, 0, true) : fiche(t), long: t => { if (affichee.id === "reprendre") return menuReprise(t, () => montre(affichee, m.case, true)); if (t.genre === "film" || t.genre === "serie") { favori(t); droite.redessine(); } }, clic: l => vise(l)});
   const bouge = droite.bouge; droite.bouge = function (t) { const r = bouge.call(this, t); m.case = this.i; return r; };
   const entreDroite = () => vise(rang ? rang[0] : droite);
   function range2() { if (note) note.remove(); note = null; if (rang) rang.e.remove(); rang = null; }
@@ -252,12 +257,14 @@ async function parcours(genre) {
         range2(); charge1 = false;
         const r1 = (nom, i) => ({nom, objets: lots[i].slice(0, 60)}), va1 = c => () => { liste.i = Math.max(0, cats.indexOf(c)); liste.suit(); montre(c, 0, true); };
         const tuile = (nom, ouvre, aide) => ({genre: "tuile", nom, ouvre, aide});
-        rang = rangees([{nom: "Reprendre", objets: enCours(genre)}, {nom: "Ma liste", objets: mesFavoris(genre)}, {nom: "Top 10 cette semaine", objets: lots[0].slice(0, 10), top: true}, {nom: "En tendance cette semaine", objets: lots[0].slice(10, 60)}, r1("Les mieux notés", 1), r1("Sortis cette année", 2),
+        const pour = {nom: "Pour toi", objets: (memoire["pour " + genre] || {l: []}).l}, rangs2 = rangsPerso(genre, [{nom: "Reprendre", objets: enCours(genre)}, {nom: "Ma liste", objets: mesFavoris(genre)}, pour, {nom: "Top 10 cette semaine", objets: lots[0].slice(0, 10), top: true}, {nom: "En tendance cette semaine", objets: lots[0].slice(10, 60)}, r1("Les mieux notés", 1), r1("Sortis cette année", 2),
           {nom: "Genres", objets: MOTS.GENRES[genre].map(g1 => tuile(T(g1[1]), () => montre({id: "genre", nom: T(g1[1]), retour: "decouvrir", charge: () => rayon(genre, g1[0])}, 0, true), "OK pour ouvrir ce genre"))},
           {nom: "Thèmes", objets: !cle("tmdb") ? [] : (genre === "film" ? [tuile("Sagas", va1(cats.find(c => c.id === "sagas")), "Les films qui se suivent, réunis")] : []).concat(themesDe(genre).map(x => tuile(T(x.nom), () => montre({id: "genre", nom: T(x.nom), retour: "decouvrir", charge: () => rayon(genre, "t:" + x.id)}, 0, true), "OK pour ouvrir ce thème")))}, r1("Récemment ajoutés", 3),
-          {nom: "Toutes les catégories", objets: [tuile(T(genre === "film" ? "Tous les films" : "Toutes les séries"), va1(cats.find(c => c.id === "tout")), "OK pour ouvrir cette catégorie")].concat(cats.filter(c => c.brut).map(c => tuile(c.nom, va1(c), "OK pour ouvrir cette catégorie")))}], {haut: VITRINE, l: 88, vitrine});
+          {nom: "Toutes les catégories", objets: [tuile(T(genre === "film" ? "Tous les films" : "Toutes les séries"), va1(cats.find(c => c.id === "tout")), "OK pour ouvrir cette catégorie")].concat(cats.filter(c => c.brut).map(c => tuile(c.nom, va1(c), "OK pour ouvrir cette catégorie")))}]);
+        rang = rangees(rangs2, {haut: VITRINE, l: 88, vitrine}); if (!rang.length) { rang.e.remove(); rang = null; liste.e.hidden = droite.e.hidden = false; return montre(cats.find(c => c.id === "tout"), 0, entrer); }
         liste.i = 0; if (entrer || zone === liste || zone === menu && entrer !== null) vise(rang[0]);
-        const r0 = rang; themesDuJour(genre, 3, 1, r => rang === r0 && bon() && r0.insere(r, r0.findIndex(q => q.nomme === "Thèmes") + 1));
+        const r0 = rang; if (!pour.objets.length && rangs2.indexOf(pour) >= 0) pourToi(genre).then(l => { if (!l.length || rang !== r0 || !bon()) return; const apres = rangs2.slice(rangs2.indexOf(pour) + 1).map(r => r.nom), i = r0.findIndex(q => apres.indexOf(q.nomme) >= 0); r0.insere({nom: "Pour toi", objets: l}, i < 0 ? r0.length : i); }).catch(() => {});
+        themesDuJour(genre, 3, 1, r => rang === r0 && bon() && r0.insere(r, r0.findIndex(q => q.nomme === "Thèmes") + 1));
         return;
       }
       l = await o.charge();
@@ -311,7 +318,8 @@ async function parcours(genre) {
 function menuCategorie(genre, g) {
   const k = genre + ":" + g.id, v = verrous(), ferme = v[k] === undefined ? ADULTE.test(sansAccent(g.nom)) : v[k];
   const applique = () => { visibles = {}; rayons = {}; rencontres = null; va(genre); };
-  choix(g.nom, [["Masquer cette catégorie", () => { masques[k] = g.nom; range.masques(); applique(); }],
+  const haut = async () => { const l = (await S.groupes(genre)).map(x => ({id: x.id})); ordres[genre] = [g.id].concat(arrange(l, ordres[genre], x => x.id).map(x => x.id).filter(x => x !== g.id)); rangeOrdre(); applique(); };
+  choix(g.nom, [["Mettre en premier", haut], ["Masquer cette catégorie", () => { masques[k] = g.nom; range.masques(); applique(); }], ["Tout organiser…", ecranCategories],
     [ferme ? "Ne plus verrouiller" : "Verrouiller avec le code parental", () => { if (!codeParental) return avis("Crée d'abord un code dans Réglages › Profils et code."); demandeCode(() => { v[k] = !ferme; garde.ecrit("verrous:" + courante, v); applique(); }); }], ["Annuler", () => {}]]);
 }
 
@@ -357,7 +365,7 @@ function fiche(t) {
   const image1 = el("div", "image"), peins = u => { image1.textContent = ""; image1.style.backgroundImage = u ? "" : image("eclatv.svg"); image1.style.backgroundSize = u ? "" : "40%"; poseImage(image1, u); }; peins(affiches1[cleTitre(t)] || petite(t.image, "w500")); b.appendChild(image1);
   const dit = el("div", "dit"); b.appendChild(dit);
   const nom = el("h1", "coupe", t.nom), faits = el("div", "doux", t.an || ""), notes = el("div", "notes"), texte = el("p", "", "Chargement…"), gens = el("div", "doux coupe"), pistes = el("div", "pistes"); [nom, faits, notes, pistes, texte, gens].forEach(e => dit.appendChild(e));
-  let vers = null, d = null, info = null, actions = null, saisons = null, episodes = null, cast = null, saison = -1, saga1 = null; const textes = {};
+  let vers = null, d = null, info = null, actions = null, saisons = null, episodes = null, cast = null, proches = null, saison = -1, saga1 = null; const textes = {};
   moi.dessine = garder => {
     const i = garder && actions ? actions.i : 0, avait = !actions || zone === actions || zone === moi.avant.zone;
     if (actions) actions.e.remove();
@@ -379,8 +387,8 @@ function fiche(t) {
   };
   function plus() {
     const r = reprises[cleTitre(t)], l = [];
-    if (film) l.push([r && r.vu ? "Marquer comme non vu" : "Marquer comme vu", () => { if (r && r.vu) delete reprises[cleTitre(t)]; else reprises[cleTitre(t)] = {place: 0, duree: 0, vu: true, quand: Date.now(), t}; range.reprises(); moi.dessine(true); }], ["Télécharger", () => telecharge(t, null)]);
-    else if (episodes) l.push(["Marquer la saison comme vue", () => { episodes.objets.forEach(e => { reprises["episode:" + e.id] = {place: 0, duree: 0, vu: true, quand: Date.now()}; }); range.reprises(); moi.dessine(true); episodes.redessine(); }], ["Télécharger la saison", () => episodes.objets.forEach(e => telecharge(t, e, true))]);
+    if (film) l.push([r && r.vu ? "Marquer comme non vu" : "Marquer comme vu", () => { reprises[cleTitre(t)] = {place: 0, duree: 0, vu: !(r && r.vu), cache: !!(r && r.vu), quand: Date.now(), t}; range.reprises(); moi.dessine(true); }], ["Télécharger", () => telecharge(t, null)]);
+    else if (episodes) l.push(["Marquer la saison comme vue", () => { episodes.objets.forEach(e => { reprises["episode:" + e.id] = {place: 0, duree: 0, vu: true, quand: Date.now(), s: t.id, sa: e.saison, nu: e.numero}; }); range.reprises(); moi.dessine(true); episodes.redessine(); }], ["Télécharger la saison", () => episodes.objets.forEach(e => telecharge(t, e, true))]);
     if (!film && info && info.acteurs.length) l.push(["Acteurs", () => choix("Acteurs", info.acteurs.map(a => [a.nom, () => acteur(a), a.role.slice(0, 22)]))]);
     if (info && (info.affiches || []).length > 1) l.push(["Choisir l'affiche", () => choisitAffiche(t, info.affiches, () => peins(affiches1[cleTitre(t)] || petite(t.image || info.image, "w500")))]);
     l.push(["Corriger le titre", async () => { const n = await saisie("Vrai titre, avec l'année si tu la connais", t.nom + (t.an ? " (" + t.an + ")" : "")); if (n) { const c = titreNet(n); info = null; cherche1({genre: t.genre, nom: c.nom, an: c.an}); } }], ["Retour", () => ecran.retour()]);
@@ -388,13 +396,21 @@ function fiche(t) {
   }
   const suite = () => {
     const vus = d.episodes.map(e => reprises["episode:" + e.id]); let i = -1, q = 0;
-    vus.forEach((r, k) => { if (r && r.quand >= q) { q = r.quand; i = k; } });
+    vus.forEach((r, k) => { if (r && !r.cache && r.quand >= q) { q = r.quand; i = k; } });
     return i < 0 ? d.episodes[0] : vus[i].vu ? d.episodes[i + 1] || d.episodes[0] : d.episodes[i];
   };
-  moi.revient = () => { moi.dessine(); if (episodes) episodes.redessine(); vise(actions); };
+  moi.revient = () => { moi.dessine(); if (episodes) episodes.redessine(); if (proches && ecran.derniereZone === proches) { proches.redessine(); vise(proches); return; } b.style.transform = ""; vise(actions); };
+  b.style.transition = "transform .22s ease-out";
+  similaires(t).then(async l => {                                    // en bas de la page, une fois le reste en place
+    for (let i = 0; i < 40 && !d && b.isConnected; i++) await new Promise(r => setTimeout(r, 250));
+    if (!l.length || !b.isConnected) return;
+    const y = d && d.episodes.length || cast || film && cle("tmdb") ? 49.6 : 30.4, h = el("h2", "", "Titres similaires"); h.className = "titre2"; h.style.top = y + "rem"; b.appendChild(h);
+    proches = new Liste({parent: b, x: -.7, y: y + 2.3, l: 81.4, h: 19.7, cl: 12.4, ch: 19.7, sens: "x", nu: true, dessine: dessineAffiche, ok: x => fiche(x), long: x => { favori(x); proches.redessine(); }, clic: z => vise(z)});
+    proches.o1 = y; proches.montre(l, 0);
+  }).catch(() => {});
   moi.touche = k => {
-    const o = [actions, vers, saisons, episodes, cast].filter(Boolean), i = o.indexOf(zone), j = i + (k === "bas" ? 1 : k === "haut" ? -1 : 0);
-    if (i >= 0 && j !== i && o[j]) vise(o[j]);
+    const o = [actions, vers, saisons, episodes, cast, proches].filter(Boolean), i = o.indexOf(zone), j = i + (k === "bas" ? 1 : k === "haut" ? -1 : 0);
+    if (i >= 0 && j !== i && o[j]) { vise(o[j]); b.style.transform = o[j] === proches ? `translateY(${-(proches.o1 + 22 - 51)}rem)` : ""; }
     return true;                               // le menu de gauche ne s'atteint qu'avec Retour
   };
   function remplit() {
@@ -409,7 +425,7 @@ function fiche(t) {
     texte.textContent = x.resume || y.resume || y.erreur || (d ? T("Pas de résumé pour ce titre.") : T("Chargement…"));
     gens.textContent = [(x.realisateur || y.realisateur) && T(film ? "Réalisation : {0}" : "Création : {0}", x.realisateur || y.realisateur), !x.acteurs && y.acteurs && T("Avec : {0}", y.acteurs)].filter(Boolean).join("   ·   ");
     if (film && x.acteurs && x.acteurs.length && !cast) {
-      cast = new Liste({parent: b, x: 20.3, y: 30.4, l: 59.5, h: 21.1, cl: 10.6, ch: 20.5, sens: "x", dessine: dessineAffiche, ok: a => acteur(a), clic: z => vise(z)});
+      cast = new Liste({parent: b, x: 20.3, y: 30.4, l: 59.5, h: 18.9, cl: 9.6, ch: 18.6, sens: "x", dessine: dessineAffiche, ok: a => acteur(a), clic: z => vise(z)});
       cast.montre(x.acteurs, 0);
     }
     moi.dessine(true);
@@ -439,11 +455,12 @@ function fiche(t) {
   (async () => {
     try { d = await S.details(t); } catch (e) { d = {resume: "", episodes: [], erreur: e.message}; }
     if (!b.isConnected) return;
+    if (!film) noteEpisodes(t, d);
     if (!film && d.episodes.length) {
       litFormat(suite(), montreFormat);
       const nums = Array.from(new Set(d.episodes.map(e => e.saison))), la = suite();
       saisons = new Liste({parent: b, x: 21, y: 30.4, l: 58, h: 3.6, cl: 11, ch: 3.6, sens: "x", espace: .8, dessine(c, n) { c.className += " bouton saison"; c.textContent = n ? T("Saison {0}", n) : T("Spéciaux"); }, survol(n) { if (n !== saison) montreSaison(n); }, ok() { vise(episodes); }, clic(z) { vise(z); }});
-      episodes = new Liste({parent: b, x: 21, y: 34.8, l: 58, h: 16.8, cl: 58, ch: 5.8, espace: .4, dessine(c, e) {
+      episodes = new Liste({parent: b, x: 21, y: 34.6, l: 58, h: 14.4, cl: 58, ch: 5.6, espace: .4, dessine(c, e) {
         const r = reprises["episode:" + e.id], x = (textes[e.saison] || {})[e.numero] || {}, cache = R.spoil && !(r && r.vu); c.className += " episode";
         const net = e.nom.replace(/^.*S\d+\s*E\d+[\s:._-]*/i, "").trim();
         c.appendChild(el("div", "coupe", e.numero + ".  " + (cache ? T("Épisode {0}", e.numero) : x.nom || net || T("Épisode {0}", e.numero)) + (r && r.vu ? "   ✓" : "")));
@@ -451,7 +468,7 @@ function fiche(t) {
         if (r && !r.vu && r.duree) c.appendChild(barre(100 * r.place / r.duree));
       }, ok(e) { const r = reprises["episode:" + e.id]; joue(t, e, d.episodes, r && !r.vu ? r.place : 0); }, long(e) {
         const r = reprises["episode:" + e.id];
-        choix(T("Épisode {0}", e.numero), [["Depuis le début", () => joue(t, e, d.episodes, 0)], [r && r.vu ? "Marquer comme non vu" : "Marquer comme vu", () => { if (r && r.vu) delete reprises["episode:" + e.id]; else reprises["episode:" + e.id] = {place: 0, duree: 0, vu: true, quand: Date.now()}; range.reprises(); episodes.redessine(); moi.dessine(true); }], ["Télécharger", () => telecharge(t, e)]]);
+        choix(T("Épisode {0}", e.numero), [["Depuis le début", () => joue(t, e, d.episodes, 0)], [r && r.vu ? "Marquer comme non vu" : "Marquer comme vu", () => { reprises["episode:" + e.id] = {place: 0, duree: 0, vu: !(r && r.vu), cache: !!(r && r.vu), quand: Date.now(), s: t.id, sa: e.saison, nu: e.numero}; range.reprises(); episodes.redessine(); moi.dessine(true); }], ["Télécharger", () => telecharge(t, e)]]);
       }, clic(z) { vise(z); }});
       saisons.montre(nums, nums.indexOf(la.saison));
       montreSaison(la.saison, d.episodes.filter(e => e.saison === la.saison).indexOf(la));

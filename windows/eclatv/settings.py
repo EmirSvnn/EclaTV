@@ -17,6 +17,7 @@ from eclatv import pictures as shop
 from eclatv.guide_view import clock, day_name
 from eclatv.models import fold
 from eclatv.profiles import Manage, ask_code, new_code
+from eclatv.share_view import SharePage
 from eclatv.store import DEFAULTS
 from eclatv.theme import LOOKS, MINT
 
@@ -156,6 +157,14 @@ class Settings(QDialog):
         self._check(page, "calm", tr("Réduire les animations"),
                     tr("Ni fondus ni glissements, et le titre à la une ne change plus tout seul."))
 
+        page = self._page(tabs, tr("Catégories"))
+        sort = QPushButton(tr("Choisir et ranger les catégories…"), autoDefault=False, enabled=bool(self.source))
+        sort.clicked.connect(lambda: window.open_categories(self))
+        page.addRow(sort)
+        page.addRow(self._note(tr("Coche ce que tu veux voir, déplace les lignes, mets un pays en premier. Chaque profil a son choix. "
+                                  "Aussi avec un clic droit sur une catégorie.")))
+        tabs.know(tr("catégories masquer ordre pays rangées accueil organiser"), sort)
+
         page = self._page(tabs, tr("Démarrage et mises à jour"))
         self._choice(page, "start_page", tr("Ouvrir EclaTV sur"),
                      ((tr("Accueil"), "home"), ("TV", "tv"), (tr("Films"), "film"), (tr("Séries"), "serie"),
@@ -171,7 +180,7 @@ class Settings(QDialog):
         self.check_update.clicked.connect(self._look_update)
         page.addRow(self.check_update)
         tabs.know(tr("mise à jour version nouvelle"), self.check_update)
-        self.update_words = self._note(tr("Version installée : {0}").format(VERSION))
+        self.update_words = self._note(tr("Version installée : {0}").format(VERSION.removesuffix(".0")))
         page.addRow(self.update_words)
 
         page = self._page(tabs, tr("Chaînes"))
@@ -401,6 +410,11 @@ class Settings(QDialog):
         page.addRow(self.shown)
         self._code_buttons()
 
+        page = self._page(tabs, tr("Sauvegarde et synchro"))
+        self.sharing = SharePage(self, window)
+        page.addRow(self.sharing)
+        tabs.know(tr("sauvegarde synchronisation télé téléphone transférer relier fichier mot de passe"), self.sharing)
+
         page = self._page(tabs, tr("Données et entretien"))
         where = QPushButton(tr("Ouvrir le dossier des données"), autoDefault=False)
         where.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.store.folder))))
@@ -420,7 +434,7 @@ class Settings(QDialog):
             button.clicked.connect(lambda _=False, b=button, a=action: a(b))
             page.addRow(button)
             tabs.know(words, button)
-        page.addRow(self._note(tr("{0} {1}. Aucune statistique n'est envoyée.").format(APP_NAME, VERSION)))
+        page.addRow(self._note(tr("{0} {1}. Aucune statistique n'est envoyée.").format(APP_NAME, VERSION.removesuffix(".0"))))
 
         ok = QPushButton(tr("Enregistrer", "settings"), objectName="main", default=True)
         cancel = QPushButton(tr("Annuler"), autoDefault=False)
@@ -499,6 +513,7 @@ class Settings(QDialog):
             row.addWidget(button)
         row.addStretch()
         page.addRow(row)
+        page.addRow(self._note(tr("Ajoute autant de sources que tu veux et donne-leur un nom. Pour passer de l'une à l'autre : clic sur son nom, en haut à gauche.")))
         self.pages.know(tr("abonnement source connexions expire films séries chaînes compte"), card)
 
     def _refresh_lists(self):

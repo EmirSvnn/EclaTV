@@ -183,6 +183,8 @@ class Store:
         self.settings = dict(DEFAULTS)
         self.progress: dict[str, dict] = {}   # clé → position, durée, date, vu, série
         self.my_list: list[str] = []
+        self.orders: dict[str, list] = {}     # « idSource:page » → ordre choisi des catégories ou des rangées
+        self.followed: dict[str, dict] = {}   # séries suivies : nombre d'épisodes connus, et combien sont nouveaux
         self.teams: list[dict] = []           # équipes suivies : nom, nom complet, sport
         self.fixes: dict[str, str] = {}       # titres corrigés à la main
         self.intros: dict[str, list] = {}     # série → [début, durée] de son intro
@@ -257,14 +259,34 @@ class Store:
             "favorites": saved.get("favorites", []), "recents": saved.get("recents", []),
             "progress": library.get("progress", {}), "my_list": library.get("my_list", [])})
 
+    SHELF = ("favorites", "recents", "progress", "my_list", "teams", "orders", "followed")
+
     def _open_profile(self) -> None:
-        data = self._read(f"profil-{self.profile.id}.bin")
+        for name, value in self._profile_file(self.profile).items():
+            setattr(self, name, value)
+
+    def _profile_file(self, profile: Profile) -> dict:
+        data = self._read(f"profil-{profile.id}.bin")
         data = data if isinstance(data, dict) else {}
-        self.favorites, self.recents = list(data.get("favorites", [])), list(data.get("recents", []))
-        self.my_list = list(data.get("my_list", []))
-        self.teams = [t for t in data.get("teams", []) if isinstance(t, dict) and t.get("name")]
-        self.progress = {k: v for k, v in dict(data.get("progress", {})).items()
-                         if isinstance(v, dict) and {"p", "d", "t", "seen"} <= v.keys()}
+        found = {n: list(data.get(n) or []) for n in ("favorites", "recents", "my_list")}
+        found["teams"] = [t for t in data.get("teams", []) if isinstance(t, dict) and t.get("name")]
+        found["progress"] = {k: v for k, v in dict(data.get("progress", {})).items()
+                             if isinstance(v, dict) and {"p", "d", "t", "seen"} <= v.keys()}
+        found["orders"] = {k: v for k, v in dict(data.get("orders") or {}).items() if isinstance(v, list)}
+        found["followed"] = {k: v for k, v in dict(data.get("followed") or {}).items() if isinstance(v, dict)}
+        return found
+
+    def library(self, profile: Profile) -> dict:
+        """Reprises, favoris et ordres d'un profil, ouvert ou non."""
+        return {n: getattr(self, n) for n in self.SHELF} if profile is self.profile else self._profile_file(profile)
+
+    def put_library(self, profile: Profile, shelf: dict) -> None:
+        if profile is self.profile:
+            for name in self.SHELF:
+                setattr(self, name, shelf[name])
+            self.save_library()
+        else:
+            self._write(f"profil-{profile.id}.bin", {n: shelf[n] for n in self.SHELF})
 
     def switch(self, profile: Profile) -> None:
         self.save_library()
@@ -369,13 +391,24 @@ class Store:
         if len(self.progress) > PROGRESS_LIMIT:
             newest = sorted(self.progress, key=lambda k: self.progress[k]["t"])[-PROGRESS_LIMIT:]
             self.progress = {k: self.progress[k] for k in newest}
-        self._write(f"profil-{self.profile.id}.bin", {
-            "favorites": self.favorites, "recents": self.recents,
-            "progress": self.progress, "my_list": self.my_list, "teams": self.teams})
+        self._write(f"profil-{self.profile.id}.bin", {n: getattr(self, n) for n in self.SHELF})
 
     def mark(self, key: str, position: float, duration: float, seen: bool, series: str = "") -> None:
         self.progress[key] = {"p": round(position), "d": round(duration), "t": round(time.time()),
                               "seen": seen, "s": series}
+
+    def unmark(self, key: str, series: str = "") -> None:
+        """Ni vu ni commencé. La date reste, pour que la télé l'apprenne aussi."""
+        self.progress[key] = {"p": 0, "d": 0, "t": round(time.time()), "seen": False, "s": series, "hide": True}
+
+    def order(self, page: str) -> list:
+        return self.orders.get(f"{self.current_source}:{page}") or []
+
+    def set_order(self, page: str, names: list) -> None:
+        key = f"{self.current_source}:{page}"
+        self.orders.pop(key, None)
+        if names:
+            self.orders[key] = list(names)
 
     def seen(self, key: str) -> bool:
         return bool(self.progress.get(key, {}).get("seen"))
@@ -425,7 +458,8 @@ class Store:
             self.favorites = [k for k in self.favorites if not gone(k)]
             self.recents = [k for k in self.recents if not gone(k)]
             self.my_list = [k for k in self.my_list if not gone(k)]
-            self.progress = {k: v for k, v in self.progress.items() if not gone(k)}
+            self.progress, self.orders, self.followed = ({k: v for k, v in table.items() if not gone(k)}
+                                                         for table in (self.progress, self.orders, self.followed))
             profile.hidden = [k for k in profile.hidden if not gone(k)]
             self.save_library()
         self.profile = current

@@ -26,10 +26,14 @@ class PhoneServer extends Thread {
     private final AtomicInteger wrong = new AtomicInteger(), visitors = new AtomicInteger();
     private final AtomicBoolean sent = new AtomicBoolean();
     private volatile boolean done;
+    private final byte[] file;                 // la sauvegarde à prendre, ou null
+    private final boolean wanted;              // la page sert à envoyer une sauvegarde
 
-    PhoneServer(MainActivity app) throws IOException {
+    PhoneServer(MainActivity app, byte[] file, boolean wanted) throws IOException {
         super("telephone");
         this.app = app;
+        this.file = file;
+        this.wanted = wanted;
         String letters = "abcdefghjkmnpqrstuvwxyz23456789";
         SecureRandom random = new SecureRandom();
         StringBuilder made = new StringBuilder();
@@ -40,6 +44,12 @@ class PhoneServer extends Thread {
     }
 
     String address() {
+        String found = home();
+        return found.isEmpty() ? "" : "http://" + found + ":" + server.getLocalPort() + "/" + code;
+    }
+
+    /** L'adresse de la télé dans la maison. */
+    static String home() {
         String found = "";
         try {
             for (NetworkInterface card : Collections.list(NetworkInterface.getNetworkInterfaces())) {
@@ -52,7 +62,7 @@ class PhoneServer extends Thread {
         } catch (java.net.SocketException none) {
             return "";
         }
-        return found.isEmpty() ? "" : "http://" + found + ":" + server.getLocalPort() + "/" + code;
+        return found;
     }
 
     void close() {
@@ -102,7 +112,7 @@ class PhoneServer extends Thread {
         }
     }
 
-    private static String line(InputStream in) throws IOException {
+    static String line(InputStream in) throws IOException {
         StringBuilder text = new StringBuilder();
         int c;
         while ((c = in.read()) >= 0 && c != '\n') {
@@ -127,22 +137,38 @@ class PhoneServer extends Thread {
         }
         if (!first[0].equals("POST")) {
             String name = first[1].length() > code.length() + 2 ? first[1].substring(code.length() + 2) : "";
-            if (name.isEmpty()) reply(visitor, 200, new String(asset("telephone.html"), "UTF-8").replace("{code}", code));
+            if (name.equals("EclaTV-sauvegarde.eclatv") && file != null) {
+                send(visitor, 200, "application/octet-stream\r\nContent-Disposition: attachment; filename=\"EclaTV-sauvegarde.eclatv\"", file);
+                app.tell("sauvegarde", MainActivity.pack("prise", true));
+            } else if (file != null || wanted) reply(visitor, name.isEmpty() ? 200 : 404, backup());
+            else if (name.isEmpty()) reply(visitor, 200, new String(asset("telephone.html"), "UTF-8").replace("{code}", code));
             else if (name.equals("remplir.js") || name.equals("tesseract.js") || name.equals("worker.js") || name.equals("core.js"))
                 send(visitor, 200, "text/javascript; charset=utf-8", asset("telephone/" + name));
             else if (name.equals("eng.traineddata.gz")) send(visitor, 200, "application/octet-stream", asset("telephone/eng.bin"));
             else send(visitor, 404, "text/plain", new byte[0]);
             return;
         }
-        if (size < 1 || size > MOST) {
+        if (wanted) {
+            if (size < 1 || size > 16 * 1024 * 1024) {
+                send(visitor, 413, "text/plain", new byte[0]);
+                return;
+            }
+            byte[] given = body(in, size);
+            boolean good = Crypt.known(given);
+            if (good && !sent.compareAndSet(false, true)) return;
+            send(visitor, good ? 200 : 415, "text/plain", new byte[0]);
+            if (!good) return;
+            close();
+            app.received(given);
+            return;
+        }
+        if (file != null || size < 1 || size > MOST) {
             reply(visitor, 413, "<p>Envoi refusé.</p>");
             return;
         }
-        byte[] given = new byte[size];
-        int got = 0, n;
-        while (got < size && (n = in.read(given, got, size - got)) > 0) got += n;
+        byte[] given = body(in, size);
         JSONObject fields = new JSONObject();
-        for (String pair : new String(given, 0, got, "UTF-8").split("&")) {
+        for (String pair : new String(given, "UTF-8").split("&")) {
             int cut = pair.indexOf('=');
             if (cut < 1) continue;
             try {
@@ -155,6 +181,24 @@ class PhoneServer extends Thread {
         reply(visitor, 200, "<h1>C'est envoyé</h1><p>La suite se passe sur ta télé. Tu peux fermer cette page.</p>");
         close();
         app.tell("telephone", fields);
+    }
+
+    static byte[] body(InputStream in, int size) throws IOException {
+        byte[] given = new byte[size];
+        int got = 0, n;
+        while (got < size && (n = in.read(given, got, size - got)) > 0) got += n;
+        if (got < size) throw new IOException("coupé");
+        return given;
+    }
+
+    private String backup() {
+        if (file != null) return "<h1>Ta sauvegarde</h1><p>Garde ce fichier : il est protégé par ton mot de passe. EclaTV sait le relire sur une télé ou un PC.</p>"
+                + "<a class=\"bouton\" style=\"display:block;color:inherit;text-decoration:none\" href=\"/" + code + "/EclaTV-sauvegarde.eclatv\" download>Enregistrer le fichier</a>";
+        return "<h1>Reprendre une sauvegarde</h1><p>Choisis le fichier « EclaTV-sauvegarde.eclatv ». Le mot de passe se tape ensuite sur la télé.</p>"
+                + "<label class=\"bouton\">Choisir le fichier<input type=\"file\" id=\"f\"></label><p id=\"m\" style=\"margin-top:16px\"></p>"
+                + "<script>f.onchange=function(){if(!f.files[0])return;m.textContent='Envoi…';var x=new XMLHttpRequest();x.open('POST','/" + code + "');"
+                + "x.onload=function(){m.textContent=x.status==200?'C\\u2019est envoyé. La suite se passe sur ta télé.':x.status==415?'Ce fichier n\\u2019est pas une sauvegarde EclaTV.':'Envoi refusé.';f.value=''};"
+                + "x.onerror=function(){m.textContent='La télé ne répond pas.'};x.send(f.files[0])}</script>";
     }
 
     private byte[] asset(String name) throws IOException {

@@ -25,6 +25,10 @@
 |---|---|
 | **Tes sources** | Codes Xtream, listes M3U et portails Stalker |
 | **Tes propres vidéos** | Celles de ton PC, avec [Jellyfin](https://jellyfin.org) (gratuit), sans perte de qualité |
+| **Télé et PC d'accord** | Reprises, favoris et catégories se synchronisent par ta box, sans compte |
+| **Rangé à ton goût** | Tu choisis les catégories, leur ordre et le pays qui passe en premier |
+| **Pour toi** | Des idées d'après ce que tu regardes, des titres similaires et les nouveaux épisodes |
+| **Sauvegarde** | Un fichier protégé par mot de passe, à reprendre sur une télé ou un PC |
 | **Toute la famille** | Un profil chacun, un profil enfant et un code parental |
 | **Plusieurs chaînes à la fois** | Jusqu'à quatre sur le même écran, sur PC |
 | **Passer l'intro** | Tu règles le saut une fois, c'est retenu pour toute la série |
@@ -58,7 +62,7 @@ Logos de secours : [iptv-org](https://github.com/iptv-org/database) (domaine pub
 
 ## Ta vie privée
 
-Aucune statistique n'est envoyée. Sur Windows, tes sources sont chiffrées. Une capture d'écran mise depuis le téléphone est lue par le téléphone et n'en sort pas. Une fois par jour au plus, EclaTV demande à GitHub le numéro de la dernière version : ça se coupe dans les Réglages.
+Aucune statistique n'est envoyée. Sur Windows, tes sources sont chiffrées. La synchronisation passe directement d'un appareil à l'autre, chiffrée, sans sortir de chez toi. Une capture d'écran mise depuis le téléphone est lue par le téléphone et n'en sort pas. Une fois par jour au plus, EclaTV demande à GitHub le numéro de la dernière version : ça se coupe dans les Réglages.
 
 ## Le code
 

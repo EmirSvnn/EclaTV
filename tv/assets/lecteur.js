@@ -9,6 +9,7 @@ function regarde(t, rangs) {
 function prefere(t) { const v = versions(t); return R.qualite === "basse" ? v[v.length - 1] : R.qualite === "moyenne" ? v.find(x => qualite(x.nom).rang <= 2) || v[v.length - 1] : v[0]; }
 function direct(t, v, rangs) {
   const r = garde.lit(place0("recentes"), []).filter(x => x !== v.id); r.unshift(v.id); garde.ecrit(place0("recentes"), r.slice(0, 40));
+  retientChaine(t, v, rangs);
   lance({live: true, t, v, rangs, urls: v.urls, agent: v.agent || "", nom: t.nom, place: 0, duree: 0});
 }
 function joue(t, e, episodes, de) {
@@ -63,7 +64,7 @@ function memorise() {
   const l = enLecture;
   if (!l || l.live || !l.cle || l.place < 5) return;
   const vu = l.duree > 0 && l.place > l.duree * R.vuA / 100, quand = Date.now(), net = Object.assign({}, l.t); delete net.episodes;
-  reprises[l.cle] = {place: l.place, duree: l.duree, vu, quand, t: l.e || l.cle.indexOf("video:") === 0 ? undefined : net};
+  reprises[l.cle] = {place: l.place, duree: l.duree, vu, quand, t: l.e || l.cle.indexOf("video:") === 0 ? undefined : net}; if (l.e) Object.assign(reprises[l.cle], {s: l.t.id, sa: l.e.saison, nu: l.e.numero});
   if (l.e) reprises["serie:" + l.t.id] = {quand, t: net, vu: false};
   const cles = Object.keys(reprises);
   if (cles.length > 1500) cles.sort((a, b) => reprises[a].quand - reprises[b].quand).slice(0, 300).forEach(k => delete reprises[k]);
@@ -80,7 +81,7 @@ function arrete() {
   enLecture = null; dormir = 0;
   if (dialogue) dialogue.ferme();
   document.body.classList.remove("video", "commandes"); $("lecteur").hidden = true; $("lecteur").textContent = ""; $("voyant").hidden = true;
-  zone = null;
+  zone = null; setTimeout(synchro, 1500);
   if (ecran.revient) ecran.revient(); else { if (l.avant && l.avant.redessine) l.avant.redessine(); vise(l.avant && l.avant.e && l.avant.e.isConnected ? l.avant : menu); }
 }
 function zappe(pas) {
@@ -210,6 +211,7 @@ function dessineLecteur(forcer) {
   if (l.live && !l.garde && p && peutRevoir(l.t, p)) liste.push(["Depuis le début", () => joueReplay(l.t, peutRevoir(l.t, p), p, 0)]);
   if (l.replay) liste.push(["Revenir au direct", () => direct(l.t, l.v, l.rangs)]);
   if (l.live) liste.push([favoris[cleTitre(l.t)] ? "Favori ★" : "Favori ☆", () => { favori(l.t); dessineLecteur(true); }]);
+  if (l.live && !l.garde && chaineAvant && chaineAvant.ici === courante) liste.push(["Chaîne d'avant", revientChaine]);
   if (l.live && versions(l.t).length > 1) liste.push([qualite(l.v.nom).nom, () => choix("Qualité", l.t.versions.map(v => [v.nom, () => direct(l.t, v, l.rangs)]), l.t.versions.indexOf(l.v))]);
   if (l.e && l.place < 600 && R.intro) liste.push(["Passer l'intro", passeIntro]);
   if (son.length > 1) liste.push(["Son", () => choix("Langue du son", son.map((x, i) => [langue(x, i), () => { Natif.piste(x.numero, "son"); son.forEach(y => { y.choisie = y === x; }); }]))]);
@@ -299,6 +301,7 @@ function toucheLecteur(t) {
   if (l.etat === "erreur" || l.etat === "suite") { if (t === "retour") return arrete(); if (t === "ok") return zone.ok(zone.objet); if (l.live && (t === "haut" || t === "bas")) return zappe(t === "haut" ? -1 : 1); zone.bouge(t); return; }
   if (t === "avance" || t === "recule") return saute(t === "avance" ? 1 : -1);
   if (t === "pause" || t === "lire" && l.etat === "pause" || t === "arreter" && l.etat === "lecture") return bascule();
+  if (t === "long" && l.live && !l.garde) return revientChaine();
   if (t === "menu") return menuPlus();
   if (t === "retour") { if (l.bas && l.etat === "lecture") { l.bas = false; return dessineLecteur(); } return arrete(); }
   const glisse = !l.live || !!l.garde;

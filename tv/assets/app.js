@@ -8,6 +8,7 @@ const ICONES = {
   serie: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M6 5h12M8 2h8M10.5 11.5v5l4-2.5z"/>',
   sport: '<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.500 5h-5L8 10zM12 3v4M20.500 10L16 10M17 19l-2.500-4M7 19l2.500-4M3.500 10L8 10"/>',
   videos: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>', cherche: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>',
+  source: '<path d="M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3"/>',
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
 const DEFAUTS = {langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
@@ -20,7 +21,7 @@ let favoris = {}, reprises = {}, masques = {};
 const cleTitre = t => t.genre + ":" + t.id;
 const place0 = nom => nom + ":" + courante + (profil.id ? ":" + profil.id : "");
 const range = {favoris() { garde.ecrit(place0("favoris"), favoris); }, reprises() { garde.ecrit(place0("reprises"), reprises); }, masques() { garde.ecrit(place0("masques"), masques); }};
-function charge() { favoris = garde.lit(place0("favoris"), {}); reprises = garde.lit(place0("reprises"), {}); masques = garde.lit(place0("masques"), {}); affiches1 = garde.lit(place0("affiches"), {}); }
+function charge() { favoris = garde.lit(place0("favoris"), {}); reprises = garde.lit(place0("reprises"), {}); masques = garde.lit(place0("masques"), {}); affiches1 = garde.lit(place0("affiches"), {}); ordres = garde.lit(place0("ordre"), {}); nouveaux = {}; Object.keys(garde.lit(place0("episodes"), {})).forEach(k => { const n = garde.lit(place0("episodes"), {})[k].neuf; if (n) nouveaux[k] = n; }); }
 
 function habille() {
   const a = MOTS.AMBIANCES[R.ambiance] || MOTS.AMBIANCES.graphite, s = document.documentElement.style;
@@ -65,14 +66,14 @@ function boutons(parent, x, y, liste, l, large) {
   return b;
 }
 /* La barre du haut : les onglets au milieu, les outils à droite. Même contrat qu'une Liste. */
-const OUTILS = ["videos", "cherche", "reglages"];
+const OUTILS = ["videos", "cherche", "reglages", "source"];
 function faitMenu() {
-  menu = {e: $("menu"), objets: ENTREES, i: 0, actuel: 0, get objet() { return this.objets[this.i]; }, ok(o) { if (o[0] === "profil") return quiRegarde(); va(o[0]); },
+  menu = {e: $("menu"), objets: ENTREES, i: 0, actuel: 0, get objet() { return this.objets[this.i]; }, ok(o) { if (o[0] === "profil") return quiRegarde(); if (o[0] === "source") return changeSource(); va(o[0]); },
     actif(oui) { this.e.classList.toggle("actif", oui); if (!oui) this.i = this.actuel; this.suit(); },
     bouge(t) { const i = this.i + (t === "gauche" ? -1 : t === "droite" ? 1 : 0); if (i === this.i) return false; if (this.objets[i]) { this.i = i; this.suit(); } return true; },
     suit() { this.cases.forEach((c, i) => { c.classList.toggle("choisi", i === this.i && zone === this); c.classList.toggle("ici", i === this.actuel); }); },
     redessine() {
-      this.objets = ENTREES.concat(profils.length > 1 ? [["profil", profil.nom]] : []);
+      this.objets = ENTREES.concat(sources.length > 1 ? [["source", (sources.find(s => s.id === courante) || sources[0]).nom]] : [], profils.length > 1 ? [["profil", profil.nom]] : []);
       $("onglets").textContent = $("boutons").textContent = "";
       this.cases = this.objets.map((o, i) => {
         const outil = OUTILS.indexOf(o[0]) >= 0, c = el("div", "onglet" + (outil ? " outil" : ""));
@@ -109,7 +110,7 @@ const encore = mien => mien === essai;
 function bienvenue() {
   titre("Bienvenue dans EclaTV").style.marginTop = "6.4rem";
   message("EclaTV est un lecteur vide : ajoute la source donnée par ton fournisseur, ou ton propre Jellyfin.", 0, 10.6);
-  vise(boutons($("ecran"), 0, 16, [["Ajouter une source", ajoute]]));
+  vise(boutons($("ecran"), 0, 16, [["Ajouter une source", ajoute], ["Reprendre une sauvegarde", reprendSauvegarde]]));
 }
 function attendSource() {
   message(panne || "Connexion à ta source…", 0, 5);
@@ -125,7 +126,7 @@ async function ouvre(id, neuf) {
   const connu = await memo.lit("compte " + s.id).catch(() => null);
   if (courante !== s.id) return;
   // Déjà venu : on montre tout de suite ce qu'on connaît, et le serveur confirme l'abonnement pendant ce temps.
-  if (!neuf && connu && s.genre === "xtream" && connu.pour === s.url + s.identifiant) { S = suitListes(Object.assign(new Xtream(s), connu.infos), s.id); va(R.depart); majGuide(false); S.ouvre().then(() => gardeCompte(s, S), e => { if (courante === s.id && e.refus && S) { S = null; panne = e.message; oublie(); if (enLecture) arrete(); va(ecran.nom || R.depart); } }); return; }
+  if (!neuf && connu && s.genre === "xtream" && connu.pour === s.url + s.identifiant) { S = suitListes(Object.assign(new Xtream(s), connu.infos), s.id); va(R.depart); majGuide(false); apresOuverture(); S.ouvre().then(() => gardeCompte(s, S), e => { if (courante === s.id && e.refus && S) { S = null; panne = e.message; oublie(); if (enLecture) arrete(); va(ecran.nom || R.depart); } }); return; }
   va(R.depart);
   try {
     const x = await source(s);
@@ -133,7 +134,7 @@ async function ouvre(id, neuf) {
     S = suitListes(x, s.id); gardeCompte(s, x);
   } catch (e) { if (courante !== s.id) return; panne = e.message; }
   if (ecran.nom !== "reglages" && ecran.nom !== "videos" && !enLecture) va(ecran.nom);
-  if (S) majGuide(false);
+  if (S) { majGuide(false); apresOuverture(); }
 }
 function gardeCompte(s, x) { if (s.genre === "xtream") memo.ecrit("compte " + s.id, {pour: s.url + s.identifiant, infos: {statut: x.statut, fin: x.fin, connexions: x.connexions, fuseau: x.fuseau, formats: x.formats}}); }
 /* La source a envoyé une liste plus récente : elle servira au prochain écran ouvert. */
@@ -153,7 +154,7 @@ function interdit(genre, g) {
 const nomsGroupes = {}, laMarque = t => t.marque = t.marque || marques(t.brut || t.nom, nomsGroupes[t.genre + t.groupe] || (S && S.s.genre === "m3u" ? t.groupe : ""));
 function groupes(genre) {
   const k = "g:" + genre;
-  return visibles[k] = visibles[k] || S.groupes(genre).then(g => { g.forEach(x => { nomsGroupes[genre + x.id] = x.nom; }); const l = g.filter(x => !interdit(genre, x)); l.tous = l.length === g.length; return l; }, e => { delete visibles[k]; throw e; });
+  return visibles[k] = visibles[k] || S.groupes(genre).then(g => { g.forEach(x => { nomsGroupes[genre + x.id] = x.nom; }); const l = arrange(g.filter(x => !interdit(genre, x)), ordres[genre], x => x.id); l.tous = l.length === g.length; return l; }, e => { delete visibles[k]; throw e; });
 }
 async function tout(genre) {
   const k = "t:" + genre;
@@ -167,7 +168,8 @@ async function tout(genre) {
 /* Lignes de chaînes, et la ligne à laquelle appartient chaque numéro. */
 async function lignesTV() {
   return visibles.lignes = visibles.lignes || (async () => {
-    const l = ordonne(range1(await tout("tv"))), m = new Map();
+    let l = ordonne(range1(await tout("tv"))); const m = new Map();
+    if (R.ordre === "source" && ordres.tv) { const rang = new Map((await groupes("tv")).map((g, i) => [g.id, i])); l = l.slice().sort((a, b) => rang.get(a.groupe) - rang.get(b.groupe)); }
     l.forEach(t => (t.versions || [t]).forEach(v => m.set(v.id, t)));
     return {liste: l, par: m};
   })().catch(e => { delete visibles.lignes; throw e; });
@@ -202,15 +204,18 @@ function ajoute() { choix("Ajouter une source", [["Avec mon téléphone (le plus
 function parTelephone() {
   const url = Natif.telephone();
   if (!url) return avis("La télé n'est reliée à aucun réseau.");
+  boiteQR(url, "Depuis ton téléphone", ["1. Connecte-le au même Wi-Fi que la télé.", "2. Vise ce code avec l'appareil photo.", "3. Colle le message reçu ou mets une capture d'écran, vérifie, puis envoie."], "Ce code ne sert qu'une fois. Retour pour annuler.");
+}
+function boiteQR(url, nom, lignes, bas) {
   const d = boite(66, 30);
   d.fini = () => Natif.finTelephone();
   const q = qrcode(0, "M"); q.addData(url); q.make();
   const c = el("div", "qr"); c.innerHTML = q.createSvgTag({cellSize: 4, margin: 0, scalable: true}); d.b.appendChild(c);
   const t = el("div"); t.style.marginLeft = "27rem"; d.b.appendChild(t);
-  t.appendChild(el("h2", "", "Depuis ton téléphone"));
-  ["1. Connecte-le au même Wi-Fi que la télé.", "2. Vise ce code avec l'appareil photo.", "3. Colle le message reçu ou mets une capture d'écran, vérifie, puis envoie."].forEach(x => { const p = el("div", "", x); p.style.marginBottom = ".7rem"; t.appendChild(p); });
+  t.appendChild(el("h2", "", nom));
+  lignes.forEach(x => { const p = el("div", "", x); p.style.marginBottom = ".7rem"; t.appendChild(p); });
   const a = el("div", "doux", url); a.style.cssText = "margin:1.4rem 0;word-break:break-all"; t.appendChild(a);
-  t.appendChild(el("div", "doux", "Ce code ne sert qu'une fois. Retour pour annuler."));
+  t.appendChild(el("div", "doux", bas));
   zone = RIEN;
 }
 async function parXtream() {
@@ -230,13 +235,13 @@ async function nouvelle(s) {
   try { if (s.genre === "xtream") s.url = adresse(s.url); x = await source(s); }
   catch (e) { if (dialogue === d) d.ferme(); return choix(e.message, [["Recommencer", ajoute], ["Annuler", () => {}]]); }
   if (dialogue !== d) return;                    // annulé pendant la vérification
+  const nomme = s.nom || (s.genre === "jellyfin" ? "Jellyfin" : s.genre === "m3u" ? T("Liste M3U") : s.url.split("//")[1].split("/")[0]);
+  d.ferme(); if (!s.nom) s.nom = ((await saisie("Nom de cette source, par exemple Maison", nomme)) || "").trim() || nomme;
   s.id = Date.now().toString(36);
-  s.nom = s.nom || (s.genre === "jellyfin" ? "Jellyfin" : s.genre === "m3u" ? T("Liste M3U") : s.url.split("//")[1].split("/")[0]);
   sources.push(s); garde.ecrit("sources", sources);
-  d.ferme();
   courante = s.id; garde.ecrit("courante", courante); S = suitListes(x, s.id); gardeCompte(s, x); panne = ""; oublie(); charge();
   va(s.genre === "jellyfin" ? "film" : "tv");
-  majGuide(false);
+  majGuide(false); apresOuverture();
 }
 function supprime(s) {
   sources = sources.filter(x => x !== s); garde.ecrit("sources", sources);
@@ -288,7 +293,11 @@ function retour() {
   choix("Quitter EclaTV ?", [["Rester", () => {}], ["Changer de profil", quiRegarde], ["Quitter", () => Natif.quitter()]].filter(x => x[1] !== quiRegarde || profils.length > 1));
 }
 function touche(t) {
+  if (/^\d$/.test(t)) { if (!dialogue) chiffre(t); return; }
+  if (chiffres && t === "ok") return ouvreNumero();
+  if (chiffres && t === "retour") { chiffres = ""; clearTimeout(minuteurChiffres); boiteNumero().hidden = true; return; }
   if (alerteVue && !dialogue) { if (t === "ok") return ouvreAlerte(); if (t === "retour") return fermeAlerte(); }
+  if (t === "avant") { if (!dialogue) revientChaine(); return; }
   if (dialogue) {
     if (t === "retour") return dialogue.retour ? dialogue.retour() : dialogue.ferme();
     if (t === "ok") { if (zone.ok && zone.objet !== undefined) zone.ok(zone.objet); return; }
@@ -321,6 +330,7 @@ function evenement(nom, d) {
   if (nom === "video") return videoRecue(d);
   if (nom === "maj") return Maj.recu(d);
   if (nom === "format") return formatRecu(d);
+  if (["synchro", "synchroRecue", "appareils", "relie", "sauvegarde"].indexOf(nom) >= 0) return partageRecu(nom, d);
   if (nom === "voyant") return montreVoyant(d);
   if (nom === "cache") { if (enLecture) arrete(); return; }
   evenementLecteur(nom, d);

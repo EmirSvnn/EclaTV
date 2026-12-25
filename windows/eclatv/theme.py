@@ -19,6 +19,16 @@ LOOKS = {
               "#fbf1f7", "#bfa3c0", "#ff9fbe", "#33071b", "#5e2750"),
     "graphite": ("Graphite", "#0b0c0e", "#1a1c20", "#4c5058", "#15171a", "#212429", "#363a41",
                  "#f4f4f2", "#a3a7ad", "#f2f0e8", "#17181a", "#3a3e45"),
+    "noir": ("Noir pur", "#000000", "#000000", "#3a3a3c", "#111112", "#1f1f21", "#3a3a3d",
+             "#ffffff", "#a6a6ab", "#ffffff", "#101011", "#242426"),
+    "ardoise": ("Ardoise", "#0c1014", "#18202a", "#46586c", "#141b22", "#1f2a35", "#354352",
+                "#eef3f7", "#9dadbb", "#cfe0ee", "#10202e", "#2b3a49"),
+    "nuit": ("Nuit", "#070a12", "#0f1626", "#33466e", "#0f1521", "#1a2234", "#2f3b55",
+             "#eef2fa", "#98a4bd", "#b9cdf2", "#0a1730", "#222f4c"),
+    "sable": ("Sable", "#110f0c", "#201c17", "#6a5d4b", "#1a1713", "#29241d", "#443c31",
+              "#f7f2e9", "#b3a896", "#ead9b8", "#241c0f", "#443a2c"),
+    "sapin": ("Sapin", "#080e0b", "#13201a", "#3f6151", "#101814", "#1b2721", "#314339",
+              "#eef5f0", "#9cb1a5", "#c3e3cf", "#0c2417", "#27402f"),
 }
 CORAL = "#ff7a66"
 DISPLAY, BODY = "EclaTV Titre", "EclaTV Texte"      # Bricolage Grotesque et Figtree, réunies par langue
@@ -107,9 +117,9 @@ QMenu::item:selected {{ background: {LINE}; }}
 QMenu::item:disabled {{ color: {SOFT}; }}
 QMenu::separator {{ height: 1px; background: {LINE}; margin: 6px; }}
 QCheckBox {{ spacing: 10px; padding: 4px 0; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border: 1px solid {SOFT}; border-radius: 6px;
+QCheckBox::indicator, QListWidget::indicator {{ width: 18px; height: 18px; border: 1px solid {SOFT}; border-radius: 6px;
   background: {RAISED}; }}
-QCheckBox::indicator:checked {{ background: {MINT}; border-color: {MINT}; image: url("{images}/coche.png"); }}
+QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {MINT}; border-color: {MINT}; image: url("{images}/coche.png"); }}
 QCheckBox:focus {{ color: {MINT}; }}
 QCheckBox[found="true"] {{ color: {MINT}; }}
 QComboBox[found="true"], QLineEdit[found="true"], QPushButton[found="true"] {{ border: 1px solid {MINT}; }}
