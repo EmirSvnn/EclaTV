@@ -1,0 +1,3 @@
+PySide6-Essentials==6.12.1
+python-vlc==3.0.21203
+tzdata

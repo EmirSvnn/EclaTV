@@ -1,0 +1,66 @@
+<p align="center"><img src="images/pub-accueil.png" alt="EclaTV : tes chaînes, tes films, ta télé. Un seul lecteur, sur PC et sur télé."></p>
+
+<p align="center">
+<a href="https://github.com/EmirSvnn/EclaTV/releases/latest/download/EclaTV-Setup.exe"><img src="images/telecharger-windows.png" width="320" alt="Télécharger pour Windows 10 et 11"></a>
+&nbsp;
+<a href="https://github.com/EmirSvnn/EclaTV/releases/latest/download/EclaTV.apk"><img src="images/telecharger-tele.png" width="320" alt="Télécharger pour Android TV et Google TV"></a>
+</p>
+
+> [!IMPORTANT]
+> **EclaTV ne fournit aucune chaîne, aucun film et aucun abonnement.** C'est un lecteur vide : tu y ajoutes tes propres sources, celles auxquelles tu as droit.
+
+<img src="images/pub-films.png" alt="Fiche d'un film : notes, acteurs, langues, qualité et choix de la version">
+
+<img src="images/pub-sport.png" alt="Onglet Sport : les rencontres du jour et les chaînes qui les diffusent">
+
+<img src="images/pub-guide.png" alt="Guide TV, replay, pause du direct et enregistrement">
+
+<img src="images/pub-telephone.png" alt="Ajout d'une source depuis le téléphone, et bouton Voix claires">
+
+## Et aussi
+
+| | |
+|---|---|
+| **Tes sources** | Codes Xtream, listes M3U et portails Stalker |
+| **Toute la famille** | Un profil chacun, un profil enfant et un code parental |
+| **Plusieurs chaînes à la fois** | Jusqu'à quatre sur le même écran, sur PC |
+| **Sous-titres** | Cherchés en ligne, et calés sur une phrase s'ils sont en retard |
+| **Süper Lig** | Le calendrier de la saison, sans les scores |
+| **Trois langues** | Français, English, Türkçe |
+| **Mises à jour** | EclaTV te prévient, tu acceptes, c'est installé |
+
+## Installer
+
+**Sur Windows.** Télécharge `EclaTV-Setup.exe` et ouvre-le. VLC est déjà dedans. L'installeur n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », clique sur *Informations complémentaires*, puis *Exécuter quand même*.
+
+**Sur la télé.** Il faut Android 5 ou plus récent.
+1. Installe **Downloader** depuis le Play Store de la télé.
+2. Tape cette adresse : `github.com/EmirSvnn/EclaTV/releases/latest/download/EclaTV.apk`
+3. Accepte l'installation quand la télé le demande.
+
+## Les clés gratuites
+
+Tes chaînes, tes films et tes séries marchent sans rien de plus. Pour le reste, chaque service donne une clé gratuite, à coller dans les Réglages.
+
+| Service | Ce qu'il ajoute |
+|---|---|
+| [TMDB](https://www.themoviedb.org) | Tendances, genres, acteurs, grandes images |
+| [OMDb](https://www.omdbapi.com) | Notes IMDb et Rotten Tomatoes |
+| [football-data.org](https://www.football-data.org) | Scores et classements |
+| [OpenSubtitles](https://www.opensubtitles.com) | Sous-titres en ligne |
+
+## Ta vie privée
+
+Aucune statistique n'est envoyée. Sur Windows, tes sources sont chiffrées. Une capture d'écran mise depuis le téléphone est lue par le téléphone et n'en sort pas. Une fois par jour au plus, EclaTV demande à GitHub le numéro de la dernière version : ça se coupe dans les Réglages.
+
+## Le code
+
+[`windows`](windows/LISEZMOI.md) contient la version PC (Python et Qt), [`tv`](tv/LISEZMOI.md) la version télé (Java et JavaScript). L'installeur est fabriqué par GitHub à chaque nouvelle version.
+
+## Merci à
+
+VLC, Qt et PySide6, Tesseract et Tesseract.js, openfootball, les polices Figtree et Bricolage Grotesque, et les bibliothèques QR de Nayuki et Kazuhiko Arase.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+<sub>Les films, chaînes, équipes et affiches de ces images sont inventés.</sub>

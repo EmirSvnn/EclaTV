@@ -1,0 +1,15 @@
+# Remplace l'historique par un seul envoi, puis efface les anciennes fabrications.
+name: Propre 2
+on: { push: { paths: [.github/workflows/propre.yml] } }
+permissions: { contents: write, actions: write }
+jobs:
+  propre:
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name EmirSvnn; git config user.email 373360644+EmirSvnn@users.noreply.github.com
+          c=$(git commit-tree HEAD^{tree} -m "EclaTV 1.5.0")
+          git push -f origin $c:refs/heads/main $c:refs/tags/v1.5.0
+          gh run list --limit 200 --json databaseId,status --jq '.[] | select(.status=="completed") | .databaseId' | while read r; do gh run delete $r; done

@@ -1,0 +1,537 @@
+"use strict";
+/* Fait à partir de la version Windows : mots du sport, genres, ambiances. */
+const MOTS = {
+"SPORTS": [
+[
+"combat",
+"Boxe, MMA et combat",
+"mma|ufc(?: ?\\d+)?|ksw|bellator|pfl|oktagon|cage warriors|arts martiaux|free ?fight|boxe|boxing|boks|boxen|boxeo|pugilato|kick ?-?boxing|muay ?-?thai|glory kick\\w*|catch|wwe|aew|wrestling|judo|karate|lutte|gures|sports? de combat"
+],
+[
+"basket",
+"Basket",
+"basket(?: ?-?ball)?|basketbol|baloncesto|w?nba|euroleague|euroligue|eurocup|betclic elite|ncaa"
+],
+[
+"rugby",
+"Rugby",
+"rugby|top ?14|pro ?d2|six nations|tournoi des (?:6|six) nations"
+],
+[
+"hand",
+"Handball",
+"hand ?-?ball|hentbol|balonmano|starligue"
+],
+[
+"volley",
+"Volley",
+"volley(?: ?-?ball)?|voleybol"
+],
+[
+"hockey",
+"Hockey",
+"hockey|nhl|eishockey"
+],
+[
+"us",
+"Foot US et baseball",
+"nfl|football americain|american football|super ?bowl|mlb|baseball"
+],
+[
+"tennis",
+"Tennis et padel",
+"tennis|tenis|atp|wta|roland[- ]garros|wimbledon|padel"
+],
+[
+"moteur",
+"Sports mécaniques",
+"formule ?[1-4e]|formula ?[1-4e]|f1|moto ?gp|moto ?[23]|superbike|motocross|rallye|wrc|nascar|indycar|24 heures du mans|grand prix d\\w*"
+],
+[
+"velo",
+"Cyclisme",
+"cyclisme|cycling|ciclismo|bisiklet|tour de france|giro|vuelta"
+],
+[
+"autre",
+"Autres sports",
+"golf|pga|biathlon|ski(?: alpin| de fond)?|snowboard|patinage|athletisme|athletics|natation|snooker|darts|flechettes|cricket|badminton|equitation|escrime|gymnastique|surf|triathlon|petanque"
+],
+[
+"foot",
+"Football",
+"foot(?: ?-?ball)?|soccer|futbol|futebol|fussball|calcio|ligue ?[12]\\+?|premier league|la ?liga|bundesliga|serie a|champions league|ligue des champions|sampiyonlar ligi|europa league|ligue europa|conference league|ligue conference|coupe de france|coupe du monde|world cup|dunya kupasi|super ?lig|eredivisie|primeira liga|liga portugal|pro league|euro ?20\\d\\d|copa \\w+|fa cup|carabao cup|league cup|championship|mls|uefa|fifa|can ?20\\d\\d|coupe d'afrique|afcon|supercoupe|super cup|1\\. lig"
+]
+],
+"CHAINE": "sport|bein|dazn|espn|ligue ?1|rmc|foot|futbol|ufc|fight|golf|equipe|tivibu|eleven|setanta|(?<!\\w)ppv|(?<!\\w)nba|(?<!\\w)f1|(?<!\\w)wwe|combat",
+"PAS_DIRECT": "magazine|(?<!\\w)(?:resumes?|highlights?|best of|(?:avant|apres|pre|post)[- ]?match|pregame|debrief|documentaire|documentary|podcast|journal|news|haberleri|ozetleri|top buts|goals|preview|review|classics?|retro|les buts|tous les buts|talk ?show|l'avant|l'apres|countdown|weigh[- ]in|pesee|embedded|conference de presse|press conference|hors[- ]serie|emission)(?!\\w)",
+"ENCORE": "(?<!\\w)(?:rediff\\w*|rerun|replay|differe|tekrar|wiederholung|wdh|repeticion)(?!\\w)|\\(r\\)",
+"DIRECT": "(?<!\\w)(?:en direct|direct|live|canli|en vivo|en directo|diretta)(?!\\w)",
+"NUIT": "(?<!\\w)(?:ufc|ksw|bellator|oktagon|pfl|wrestlemania) ?\\d+(?!\\w)",
+"ETIQUETTE": "^(?:journee|jour|day|matchday|week|semaine|round|groupe|group|finale?s?|demi|quart|huitiemes?|8emes?|saison|season|partie|part|episode|ep|match|multiplex|main card|prelims?|early|undercard|stage|etape|manche|qualifications?|qualif|essais|course|hafta|spieltag|j\\d+|s\\d+|e\\d+|\\d+\\w{0,3})(?!\\w)",
+"BRUIT": [
+"04",
+"05",
+"09",
+"1",
+"ac",
+"afc",
+"aj",
+"and",
+"as",
+"bk",
+"ca",
+"calcio",
+"cd",
+"cf",
+"club",
+"de",
+"du",
+"et",
+"fc",
+"fk",
+"hotspur",
+"la",
+"le",
+"les",
+"of",
+"ogc",
+"olympique",
+"rc",
+"sc",
+"sk",
+"ssc",
+"stade",
+"sv",
+"the",
+"tsg",
+"ud",
+"us",
+"vfb",
+"vfl"
+],
+"VARIANTE": [
+"b",
+"espoirs",
+"f",
+"feminin",
+"feminine",
+"feminines",
+"femmes",
+"frauen",
+"ii",
+"jeunes",
+"kadin",
+"ladies",
+"reserve",
+"u17",
+"u18",
+"u19",
+"u20",
+"u21",
+"u23",
+"w",
+"women",
+"womens"
+],
+"ALIAS": {
+"psg": "paris",
+"paris sg": "paris",
+"paris-sg": "paris",
+"paris saint germain": "paris",
+"paris saint-germain": "paris",
+"om": "marseille",
+"ol": "lyon",
+"lyonnais": "lyon",
+"losc": "lille",
+"asse": "saint etienne",
+"asm": "monaco",
+"st etienne": "saint etienne",
+"saint-etienne": "saint etienne",
+"ogcn": "nice",
+"rcl": "lens",
+"rcsa": "strasbourg",
+"paris fc": "parisfc",
+"paris football club": "parisfc",
+"rennais": "rennes",
+"stade rennais": "rennes",
+"wolves": "wolverhampton",
+"wolverhampton wanderers": "wolverhampton",
+"internazionale milano": "inter",
+"cologne": "koln",
+"leverkusen": "bayer leverkusen",
+"atleti": "atletico madrid",
+"bilbao": "athletic bilbao",
+"athletic": "athletic bilbao",
+"athletic club": "athletic bilbao",
+"sporting cp": "sporting",
+"sporting portugal": "sporting",
+"sporting clube portugal": "sporting",
+"man utd": "manchester united",
+"man united": "manchester united",
+"man city": "manchester city",
+"spurs": "tottenham",
+"barca": "barcelona",
+"barcelone": "barcelona",
+"fcb": "barcelona",
+"atletico": "atletico madrid",
+"atl madrid": "atletico madrid",
+"seville": "sevilla",
+"valence": "valencia",
+"juve": "juventus",
+"inter milan": "inter",
+"internazionale": "inter",
+"ac milan": "milan",
+"milan ac": "milan",
+"naples": "napoli",
+"as rome": "roma",
+"rome": "roma",
+"bayern munich": "bayern",
+"bayern munchen": "bayern",
+"fc bayern": "bayern",
+"bvb": "dortmund",
+"borussia dortmund": "dortmund",
+"gala": "galatasaray",
+"gs": "galatasaray",
+"fb": "fenerbahce",
+"bjk": "besiktas",
+"allemagne": "germany",
+"almanya": "germany",
+"deutschland": "germany",
+"angleterre": "england",
+"ingiltere": "england",
+"espagne": "spain",
+"ispanya": "spain",
+"italie": "italy",
+"italya": "italy",
+"turquie": "turkey",
+"turkiye": "turkey",
+"pays-bas": "netherlands",
+"hollanda": "netherlands",
+"belgique": "belgium",
+"belcika": "belgium",
+"fransa": "france",
+"bresil": "brazil",
+"brezilya": "brazil",
+"argentine": "argentina",
+"arjantin": "argentina",
+"portekiz": "portugal",
+"maroc": "morocco",
+"fas": "morocco",
+"algerie": "algeria",
+"cezayir": "algeria",
+"tunisie": "tunisia",
+"etats-unis": "usa",
+"croatie": "croatia",
+"suisse": "switzerland",
+"ecosse": "scotland",
+"pays de galles": "wales",
+"irlande": "ireland",
+"japon": "japan",
+"mexique": "mexico"
+},
+"PAIRES": [
+"basket",
+"foot",
+"hand",
+"hockey",
+"rugby",
+"us",
+"volley"
+],
+"COMPETITIONS": [
+[
+"FL1",
+"Ligue 1",
+"France"
+],
+[
+"PL",
+"Premier League",
+"Angleterre"
+],
+[
+"PD",
+"La Liga",
+"Espagne"
+],
+[
+"SA",
+"Serie A",
+"Italie"
+],
+[
+"BL1",
+"Bundesliga",
+"Allemagne"
+],
+[
+"CL",
+"Ligue des champions",
+"Europe"
+],
+[
+"PPL",
+"Liga Portugal",
+"Portugal"
+],
+[
+"DED",
+"Eredivisie",
+"Pays-Bas"
+],
+[
+"ELC",
+"Championship",
+"Angleterre"
+],
+[
+"BSA",
+"Brasileirão",
+"Brésil"
+],
+[
+"WC",
+"Coupe du monde",
+"Monde"
+],
+[
+"EC",
+"Euro",
+"Europe"
+]
+],
+"GENRES": {
+"film": [
+[
+28,
+"Action",
+"action"
+],
+[
+12,
+"Aventure",
+"aventures?|adventures?"
+],
+[
+16,
+"Animation",
+"animations?|animes?|mangas?|dessins? animes?|cartoons?"
+],
+[
+35,
+"Comédie",
+"comedies?|comedy|humou?r"
+],
+[
+80,
+"Crime",
+"crimes?|policiers?|gangsters?"
+],
+[
+99,
+"Documentaire",
+"documentaires?|documentar(?:y|ies)|docus?"
+],
+[
+18,
+"Drame",
+"drames?|dramas?"
+],
+[
+10751,
+"Famille",
+"famil(?:le|ial|iaux|y)|enfants?|kids"
+],
+[
+14,
+"Fantastique",
+"fantasti(?:que|c)|fantasy"
+],
+[
+36,
+"Histoire",
+"histoire|historiques?|history"
+],
+[
+27,
+"Horreur",
+"horreurs?|horror|epouvante"
+],
+[
+10402,
+"Musique",
+"musiques?|musicals?|music|concerts?"
+],
+[
+9648,
+"Mystère",
+"mysteres?|mystery"
+],
+[
+10749,
+"Romance",
+"romances?|romantiques?|romance"
+],
+[
+878,
+"Science-fiction",
+"science[- ]?fiction|sci[- ]?fi|sf"
+],
+[
+53,
+"Thriller",
+"thrillers?|suspense"
+],
+[
+10752,
+"Guerre",
+"guerres?|war"
+],
+[
+37,
+"Western",
+"westerns?"
+]
+],
+"serie": [
+[
+10759,
+"Action et aventure",
+"action|aventures?|adventures?"
+],
+[
+16,
+"Animation",
+"animations?|animes?|mangas?|dessins? animes?|cartoons?"
+],
+[
+35,
+"Comédie",
+"comedies?|comedy|humou?r|sitcoms?"
+],
+[
+80,
+"Crime",
+"crimes?|policiers?|polar"
+],
+[
+99,
+"Documentaire",
+"documentaires?|documentar(?:y|ies)|docus?"
+],
+[
+18,
+"Drame",
+"drames?|dramas?"
+],
+[
+10751,
+"Famille",
+"famil(?:le|ial|iaux|y)"
+],
+[
+10762,
+"Enfants",
+"enfants?|kids|jeunesse"
+],
+[
+9648,
+"Mystère",
+"mysteres?|mystery|thrillers?"
+],
+[
+10765,
+"Science-fiction et fantastique",
+"science[- ]?fiction|sci[- ]?fi|sf|fantasti(?:que|c)|fantasy"
+],
+[
+10768,
+"Guerre et politique",
+"guerres?|war|politiques?"
+],
+[
+37,
+"Western",
+"westerns?"
+],
+[
+10764,
+"Téléréalité",
+"tele[- ]?realite|reality|emissions?"
+]
+]
+},
+"AMBIANCES": {
+"eclat": [
+"Éclat",
+"#12060f",
+"#33102a",
+"#b02a68",
+"#1d0c19",
+"#301628",
+"#4d2a42",
+"#fff3f8",
+"#c4a3b5",
+"#ff5c9a",
+"#2b0217",
+"#5c1f42"
+],
+"horizon": [
+"Horizon",
+"#07131a",
+"#0d2a2f",
+"#1f6f68",
+"#0d1f26",
+"#15303a",
+"#24464f",
+"#f0f5f0",
+"#96b0b1",
+"#d9ef6c",
+"#142005",
+"#1b4a45"
+],
+"minuit": [
+"Minuit",
+"#070b1c",
+"#10204a",
+"#2f63c9",
+"#0e1733",
+"#18254b",
+"#2b3c6c",
+"#eef2ff",
+"#9aa8d0",
+"#8fc4ff",
+"#04142e",
+"#1d3f7d"
+],
+"prune": [
+"Prune",
+"#150a1c",
+"#361a3d",
+"#a23b72",
+"#20122a",
+"#321d3f",
+"#4d3059",
+"#fbf1f7",
+"#bfa3c0",
+"#ff9fbe",
+"#33071b",
+"#5e2750"
+],
+"graphite": [
+"Graphite",
+"#0b0c0e",
+"#1a1c20",
+"#4c5058",
+"#15171a",
+"#212429",
+"#363a41",
+"#f4f4f2",
+"#a3a7ad",
+"#f2f0e8",
+"#17181a",
+"#3a3e45"
+]
+}
+};

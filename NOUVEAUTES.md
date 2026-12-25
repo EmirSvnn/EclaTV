@@ -1,0 +1,3 @@
+- Un vrai installeur pour Windows, VLC compris
+- EclaTV te prévient quand une nouvelle version existe, sur PC et sur télé
+- Télé : le nom de la version choisie reste lisible sur la fiche d'un film

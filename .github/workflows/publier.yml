@@ -1,0 +1,102 @@
+# Fabrique EclaTV-Setup.exe, l'essaie, puis publie la version si elle n'existe pas encore.
+name: Publier
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: publier
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Version
+        id: version
+        run: |
+          if (-not (Test-Path windows/installeur) -or -not (Test-Path tv/EclaTV.apk)) { "faire=non" >> $env:GITHUB_OUTPUT; Write-Host "Fichiers absents"; exit 0 }
+          $v = [regex]::Match((Get-Content windows/eclatv/__init__.py -Raw), 'VERSION = "([\d.]+)"').Groups[1].Value
+          $tele = [regex]::Match((Get-Content tv/AndroidManifest.xml -Raw), 'versionName="([\d.]+)"').Groups[1].Value
+          if (-not $v -or $v -ne $tele) { throw "PC $v, tele $tele" }
+          $deja = @(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          if ($LASTEXITCODE) { throw "Liste des versions illisible" }
+          $faire = if ($deja -contains "v$v") { "non" } else { "oui" }
+          "v=$v" >> $env:GITHUB_OUTPUT
+          "faire=$faire" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v, à publier : $faire"
+      - name: VLC
+        if: steps.version.outputs.faire == 'oui'
+        run: |
+          $u = "https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip"
+          curl.exe -fsSL --retry 5 -o vlc.zip $u
+          if ($LASTEXITCODE) { throw "VLC : téléchargement impossible" }
+          $attendu = ((curl.exe -fsSL --retry 5 "$u.sha256") -split '\s+')[0]
+          if ((Get-FileHash vlc.zip -Algorithm SHA256).Hash -ne $attendu) { throw "VLC : empreinte différente" }
+          Expand-Archive vlc.zip vlc
+      - name: Outils
+        if: steps.version.outputs.faire == 'oui'
+        run: |
+          python -m pip install -r windows/requirements.txt pyinstaller pytest
+          if ($LASTEXITCODE) { throw "pip" }
+          choco install nsis -y --no-progress
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { throw "NSIS manque" }
+      - name: Tests
+        if: steps.version.outputs.faire == 'oui'
+        working-directory: windows
+        run: |
+          $l = (Resolve-Path ../vlc/vlc-3.0.21).Path
+          $env:PYTHON_VLC_MODULE_PATH = $l
+          $env:PYTHON_VLC_LIB_PATH = "$l\libvlc.dll"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          python -m pytest -q
+          if ($LASTEXITCODE) { throw "Tests" }
+      - name: Application
+        if: steps.version.outputs.faire == 'oui'
+        working-directory: windows
+        run: |
+          pyinstaller --noconfirm --windowed --name EclaTV --paths . --icon eclatv/images/eclatv.ico --collect-data tzdata `
+            --add-data "eclatv/langues;eclatv/langues" --add-data "eclatv/images;eclatv/images" `
+            --add-data "eclatv/polices;eclatv/polices" --add-data "eclatv/telephone;eclatv/telephone" installeur/lance.py
+          if ($LASTEXITCODE) { throw "PyInstaller" }
+          $l = "dist/EclaTV/lecteur"
+          New-Item -ItemType Directory $l | Out-Null
+          foreach ($f in "libvlc.dll", "libvlccore.dll", "plugins", "COPYING.txt") { Copy-Item "../vlc/vlc-3.0.21/$f" $l -Recurse }
+      - name: Installeur
+        if: steps.version.outputs.faire == 'oui'
+        working-directory: windows
+        run: |
+          $d = (Resolve-Path dist/EclaTV).Path
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DVERSION=${{ steps.version.outputs.v }}" "/DDOSSIER=$d" "/DSORTIE=$env:GITHUB_WORKSPACE\EclaTV-Setup.exe" installeur\EclaTV.nsi
+          if ($LASTEXITCODE) { throw "NSIS" }
+      - name: Essai de l'installeur
+        if: steps.version.outputs.faire == 'oui'
+        run: |
+          $p = Start-Process .\EclaTV-Setup.exe "/S" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installation : code $($p.ExitCode)" }
+          $ici = "$env:LOCALAPPDATA\Programs\EclaTV"
+          $p = Start-Process "$ici\EclaTV.exe" "--essai", "$env:RUNNER_TEMP\essai.json" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "EclaTV ne répond pas" }
+          Get-Content "$env:RUNNER_TEMP\essai.json"
+          $r = Get-Content "$env:RUNNER_TEMP\essai.json" -Raw | ConvertFrom-Json
+          if (-not ($r.fini -and $r.vlc -and $r.telephone -and $r.image) -or $r.langues -lt 2 -or $r.version -ne "${{ steps.version.outputs.v }}") { throw "Essai raté" }
+          Start-Process "$ici\Desinstaller.exe" "/S" -Wait
+          Start-Sleep 8
+          if (Test-Path "$ici\EclaTV.exe") { throw "Désinstallation incomplète" }
+      - name: Publication
+        if: steps.version.outputs.faire == 'oui' && github.ref == 'refs/heads/main'
+        run: |
+          $v = "${{ steps.version.outputs.v }}"
+          Copy-Item tv/EclaTV.apk EclaTV.apk
+          gh release create "v$v" EclaTV-Setup.exe EclaTV.apk --target $env:GITHUB_SHA --title "EclaTV $v" --notes-file NOUVEAUTES.md
+          if ($LASTEXITCODE) { throw "Publication" }

@@ -1,0 +1,11 @@
+# Jamais en public : clé de signature, clés des services, APK avec clés
+cle/
+*.jks
+mot-de-passe.txt
+cle-tmdb.txt
+*.apk
+!tv/EclaTV.apk
+build/
+dist/
+__pycache__/
+.pytest_cache/

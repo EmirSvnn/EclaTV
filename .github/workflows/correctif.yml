@@ -1,0 +1,17 @@
+# Applique correctif.patch, l'efface, puis relance la fabrication.
+name: Correctif
+on: { push: { paths: [correctif.patch] } }
+permissions: { contents: write, actions: write }
+jobs:
+  correctif:
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git apply --index correctif.patch
+          git rm -q correctif.patch
+          git config user.name EclaTV; git config user.email eclatv@users.noreply.github.com
+          git commit -m "Correctif"
+          git push
+          gh workflow run publier.yml

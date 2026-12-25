@@ -1,0 +1,184 @@
+# EclaTV 1.5 (anciennement Mirador)
+
+Lecteur de chaînes, films et séries pour Windows. EclaTV ne fournit aucune chaîne : ajoute tes propres sources.
+
+## Lancer
+1. Extrais tout le dossier du .zip.
+2. Double-clique sur **Lancer EclaTV.bat**. La première fois, il installe Qt et python-vlc.
+
+Pour avoir une icône EclaTV sur ton Bureau, lance ensuite **Mettre sur le Bureau.bat**.
+
+Il faut Python 3.10 ou plus récent et VLC, tous deux en 64 bits.
+Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte affiché.
+
+## Nouveautés de la 1.5
+
+- **Vrai installeur.** `EclaTV-Setup.exe` installe tout, VLC compris, sans Python ni droits d'administrateur.
+- **Mises à jour.** Une fois par jour au plus, EclaTV demande à GitHub s'il existe une version plus récente, et propose de
+  l'installer. Rien ne se fait sans ton accord. Réglages › À propos : « Chercher une mise à jour maintenant ».
+- Avec cette version en .zip aussi : la mise à jour pose alors la version installée, avec les mêmes données.
+
+## Nouveautés de la 1.4.1
+
+- **Pastille 4K, HDR et Dolby Vision** : elle lit aussi les petits caractères (« ⁴ᴷ ᴰⱽ ») et annonce la meilleure version du
+  film. Dans les catégories de ta source et « Tous les films », chaque version garde la sienne.
+
+## Nouveautés de la 1.4
+
+- **Voix claires.** Un bouton du lecteur (ou la touche V) monte les voix et baisse la musique. Normal ou Fort dans « Audio et
+  sous-titres ». L'image se coupe un court instant au moment du changement. Remplace « Réduire les sons forts ».
+- **Qualité de chaque piste son** (AAC stéréo, Dolby Digital Plus 5.1…) dans « Audio et sous-titres ».
+- **Süper Lig** dans Sport › Calendrier : le calendrier seul, sans score ni classement. Données d'openfootball, du domaine
+  public. Quand le match est dans ton guide TV, son vrai jour, son heure et ses chaînes viennent du guide.
+
+## Nouveautés de la 1.3.1
+
+- **Ajouter une source depuis le téléphone, sans recopier.** Après le QR code, colle tout le message reçu ou mets une capture
+  d'écran : serveur, identifiant et mot de passe se remplissent seuls. L'image est lue par le téléphone, elle ne va nulle
+  part. Une case orange est à vérifier. Lecture d'image : Tesseract et Tesseract.js (licence Apache 2.0).
+
+## Nouveautés de la 1.3
+
+- **Pastille 4K, HDR ou Dolby Vision sur les affiches**, d'après le nom et la catégorie donnés par la source.
+- **Langues sur la fiche.** Audio, sous-titres, HDR, Dolby Atmos et taille sont lus au début de la vidéo elle-même (3 Mo
+  environ). Rien n'est lu si l'abonnement n'a plus de connexion libre. À couper dans Réglages › Films et séries.
+- **Ligne « Version ».** Le même film en français, en anglais, en 4K HDR… : un clic change de version.
+- **Format réel dans le lecteur** : image, HDR et son vraiment reçus.
+- **Son d'origine vers l'ampli ou la barre de son** : Réglages › Son. À essayer d'abord sur « Dolby Digital et DTS ».
+
+## Nouveautés de la 1.2
+
+- **Pause et retour dans le direct.** Espace met la chaîne en pause, la barre de temps (ou Ctrl+Gauche) revient en
+  arrière, « Revenir au direct » rattrape. Une heure est gardée par défaut, réglable dans Réglages › Lecture. Cela marche
+  avec les flux directs (.ts), ceux des codes Xtream et des portails, pas avec les flux HLS (.m3u8). La chaîne est écrite
+  sur le disque (environ 4 Go par heure, 8 Go au plus) et effacée dès qu'on la quitte.
+- **Sous-titres en ligne.** Pendant un film, bouton « Audio et sous-titres » › « Chercher des sous-titres en ligne ». Il
+  faut une clé gratuite (opensubtitles.com/consumers), à mettre dans Réglages › Sous-titres.
+  S'ils sont décalés : « Caler sur une phrase », puis un clic sur la
+  phrase au moment où on l'entend.
+- **Guides de secours.** Les chaînes sans programme sont cherchées par leur nom dans des guides publics. Pays à choisir
+  dans Réglages › Guide TV.
+- **Ajouter une source depuis le téléphone.** « Ajouter une source » › « Depuis mon téléphone » affiche un QR code. Le
+  téléphone doit être sur le même réseau. La page n'est pas chiffrée : à faire chez soi, pas sur un Wi-Fi public.
+- **Pages d'acteurs.** Un clic sur un acteur montre ses films et séries présents dans l'abonnement.
+- **Portails Stalker.** Troisième onglet de « Ajouter une source » : adresse du portail et adresse MAC. Au plus environ
+  2 000 films et 2 000 séries, les plus récents : ces portails les donnent page par page.
+
+## Raccourcis
+| Touche | Action |
+|---|---|
+| Entrée | Regarder la chaîne choisie |
+| Espace | Pause |
+| Page haut, Page bas | Changer de chaîne ou d'épisode |
+| F ou F11, Échap | Plein écran, en sortir |
+| M, +, - | Son |
+| V | Voix claires |
+| F2 | Favori |
+| Ctrl+F | Rechercher |
+| G | Guide TV |
+| R | Enregistrer la chaîne regardée |
+| X | Multi-écran |
+| T | Mini-lecteur, toujours visible |
+| I | Infos du flux |
+| C | Voyant de connexion |
+| Ctrl+Maj+Gauche, Ctrl+Maj+Droite | Saut long |
+| Ctrl+Gauche, Ctrl+Droite | Reculer ou avancer dans un film ou un replay |
+
+## Langue / Language / Dil
+Français, English, Türkçe. EclaTV suit la langue de Windows. Pour en choisir une autre : Réglages > Apparence.
+Change it in Settings > Appearance. Ayarlar > Görünüm bölümünden değiştirebilirsin.
+
+## Sport
+L'onglet Sport lit ton guide TV, y reconnaît les matchs et les combats, et réunit toutes les chaînes qui les
+diffusent. Clique sur une rencontre pour regarder ou enregistrer. Le résultat dépend de ton guide : une chaîne sans
+programme, ou dont le titre ne dit pas qui joue, ne peut pas être trouvée. « Rediffusions » montre aussi celles-ci.
+
+**Calendrier** montre le mois, avec les scores du football en différé. **Classements** : tableau et buteurs de 12
+compétitions. **Mes équipes** : suis une équipe ou un combattant, ses rencontres passent en tête. Le football vient de
+football-data.org, avec une clé gratuite à mettre dans les Réglages ; les autres sports viennent de ton guide TV.
+
+## Qualités
+« Une HD », « Une Full HD » et « Une 4K » n'ont qu'une ligne. À l'ouverture, EclaTV demande la qualité ; coche
+« Toujours cette qualité pour cette chaîne » pour ne plus la voir. Pendant la lecture, le bouton « Full HD » du
+lecteur permet d'en changer. Réglages > Chaînes : regroupement, demande et qualité préférée.
+
+## Accueil des films et des séries
+« À découvrir » montre une grande image, les mieux notés, les sorties de l'année, les genres et les ajouts récents.
+Les tendances, les classements et les genres viennent de TMDB, complétés par ta source. Seuls les titres présents
+dans ton abonnement s'affichent.
+
+## Notes IMDb, affiches et acteurs
+TMDB et OMDb demandent chacun une clé gratuite, à mettre dans Réglages › Films et séries. Aucune clé n'est livrée dans cette
+version publique.
+
+Usage non commercial seulement. Pour remplacer la clé TMDB dans toutes tes
+copies, pose à côté de ce fichier un `cle-tmdb.txt` contenant seulement la nouvelle clé. Une clé mise dans les
+Réglages passe avant les deux autres.
+
+## Enregistrer et télécharger
+- Une émission : clique dessus dans le Guide TV, puis « Enregistrer ». Ou touche R pendant la lecture.
+- Un film ou une saison : bouton « Télécharger » de la fiche. Un épisode : clic droit.
+- Un replay : clique sur l'émission passée, puis « Télécharger ».
+
+Tout arrive dans « Mes vidéos », et dans le dossier Vidéos\EclaTV (modifiable dans les Réglages).
+Un enregistrement prévu ne se fait que si EclaTV est ouvert et le PC allumé.
+Si ton abonnement n'a qu'une connexion, un enregistrement passe avant la lecture, et un
+téléchargement attend que tu aies fini de regarder.
+Ces copies sont pour ton usage personnel : vérifie que ton fournisseur les autorise.
+
+## Profils et code parental
+- Profils : bouton coloré en haut à gauche. Chacun a ses favoris, ses reprises et sa liste.
+- Code : Réglages > Profils et code. Il verrouille les catégories pour adultes reconnues à leur nom,
+  et celles que tu choisis par un clic droit. Vérifie la liste : la reconnaissance n'est pas parfaite.
+- Un profil enfant ne voit pas ces catégories, et demande le code pour en sortir ou changer un réglage.
+- Code oublié : ouvre une invite de commandes dans ce dossier et lance
+  `"%LOCALAPPDATA%\EclaTV-python\Scripts\python.exe" -m eclatv --retirer-code`
+  (si tu utilisais Mirador avant : `Mirador-python` à la place de `EclaTV-python`)
+- Le code protège l'application, pas le PC : les vidéos enregistrées restent visibles dans leur dossier.
+
+## Multi-écran
+Lance une chaîne, touche X, puis clique d'autres chaînes : jusqu'à 4. Chaque chaîne prend une
+connexion de ton abonnement.
+
+## Mettre à jour depuis une version précédente
+Ferme EclaTV, extrais ce dossier à la place de l'ancien et relance. Tes sources et favoris restent.
+
+Depuis Mirador : ferme Mirador, extrais le dossier EclaTV et lance **Lancer EclaTV.bat**. Au premier démarrage,
+tes sources, favoris et réglages sont repris. Tu peux ensuite supprimer l'ancien dossier du programme Mirador.
+Garde le dossier Vidéos\Mirador : tes anciennes vidéos y restent, et EclaTV les affiche toujours.
+
+## Où sont mes données ?
+Dans `%APPDATA%\EclaTV`, chiffrées par ta session Windows (sauf le guide TV et les fiches TMDB déjà vues). Rien n'est envoyé ailleurs qu'à ton
+fournisseur, aux sites qui hébergent les images de ta liste, à TMDB, à OMDb,
+à GitHub pour les mises à jour, à football-data.org pour le calendrier du football, à OpenSubtitles quand tu cherches des sous-titres, et à
+epgshare01.online, epg.pw et iptv-epg.org pour les guides de secours (leurs fichiers sont téléchargés, tes chaînes ne
+leur sont pas envoyées ; à couper dans Réglages › Guide TV). Le direct gardé pour la pause est dans
+`%LOCALAPPDATA%\EclaTV\direct`, en clair, et effacé quand tu quittes la chaîne.
+
+## Limites connues
+- Le replay dépend de ton fournisseur : il faut qu'il garde les émissions et qu'il l'annonce.
+- Avec des codes Xtream, on se déplace dans un replay à la minute près.
+- La note IMDb s'affiche sur la fiche. Sur les affiches, c'est la note donnée par ta source.
+- « Passer l'intro » avance de 85 secondes : l'application ne détecte pas l'intro elle-même.
+- Si le certificat d'un serveur est invalide, tu peux accepter de charger sa liste, mais VLC peut
+  refuser de lire ses flux HTTPS.
+
+## Pour le développeur
+- Style : `theme.py` (ambiances, icônes), `scenery.py` (fonds), `home_view.py` (accueil).
+- Polices : Bricolage Grotesque et Figtree, licence libre OFL, dans `eclatv/polices`.
+- `i18n.py` et `langues/` : traductions. Le français est dans le code, entouré de `tr()`.
+- `health.py` : voyant de connexion.
+- `scores.py` : football-data.org. `calendar_view.py` : calendrier, classements, équipes suivies.
+- `sport.py` : reconnaissance des rencontres. `sport_view.py` : onglet Sport.
+- `qualities.py` : regroupement des chaînes et choix de la qualité.
+- `discover.py` : rangées de l'accueil des films. `showcase.py` : son écran.
+- `eclatv/sources.py` : M3U et Xtream. `store.py` : données. `profiles.py` : profils et code. `multi_view.py` :
+  multi-écran. `epg.py` : guide. `transfers.py` : enregistrements
+  et téléchargements. `videos_view.py` : écran « Mes vidéos ».
+  `catalog.py` : films et séries. `meta.py` : TMDB et OMDb. `vod_view.py` : affiches et fiches.
+  `replay.py` : replay. `player.py` : VLC. `app.py`, `guide_view.py`, `settings.py` : interface.
+- Logo : `eclatv/images/eclatv.svg`. Le nom se change dans `eclatv/__init__.py`.
+- `update.py` : mises à jour. `installeur/` : installeur Windows (PyInstaller et NSIS).
+- Tests : `python -m pip install pytest`, puis `python -m pytest`.
+- `eclatv/timeshift.py` : pause du direct. `stalker.py` : portails. `subtitles.py`, `subtitle_view.py` : sous-titres en
+  ligne. `phone.py` : ajout par téléphone. `qrcodegen.py` : QR codes, de Project Nayuki (licence MIT).

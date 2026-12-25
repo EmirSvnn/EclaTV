@@ -1,0 +1,468 @@
+package tv.eclatv;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.KeyEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+/** L'écran : la vidéo dessous, l'interface (pages du dossier assets) dessus. */
+public class MainActivity extends Activity {
+    static final String HOST = "eclatv.local";
+    private WebView page;
+    private Player player;
+    private PhoneServer phone;
+    private Guide guide;
+    private Recorder recorder;
+    private Updater updater;
+    private boolean longPress, okDown;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xff000000);
+        SurfaceView video = new SurfaceView(this);
+        root.addView(video, new FrameLayout.LayoutParams(-1, -1, 17));
+        player = new Player(this, video, root);
+        guide = new Guide(this);
+        recorder = new Recorder(this);
+        updater = new Updater(this);
+        try {
+            page = new WebView(this);
+        } catch (RuntimeException missing) {        // composant « Android System WebView » absent ou en cours de mise à jour
+            TextView text = new TextView(this);
+            text.setText("EclaTV a besoin de « Android System WebView ». Installe-le ou mets-le à jour depuis le Play Store, puis relance.");
+            text.setTextSize(22);
+            text.setPadding(80, 80, 80, 80);
+            setContentView(text);
+            return;
+        }
+        page.setBackgroundColor(0);
+        page.setVerticalScrollBarEnabled(false);
+        page.setHorizontalScrollBarEnabled(false);
+        WebSettings settings = page.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setTextZoom(100);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        page.addJavascriptInterface(new Bridge(), "Natif");
+        page.setWebViewClient(new Client());
+        root.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        page.loadUrl("http://" + HOST + "/index.html");
+    }
+
+    /** Prévient l'interface. « data » est du JSON. */
+    void tell(final String kind, final JSONObject data) {
+        final String script = "evenement(" + JSONObject.quote(kind) + "," + safe(data.toString()) + ")";
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (page != null) page.evaluateJavascript(script, null);
+            }
+        });
+    }
+
+    private static String safe(String json) {        // deux caractères permis en JSON mais pas en JavaScript ancien
+        return json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+    }
+
+    static JSONObject pack(Object... pairs) {
+        JSONObject found = new JSONObject();
+        try {
+            for (int i = 0; i < pairs.length; i += 2) found.put((String) pairs[i], pairs[i + 1]);
+        } catch (JSONException impossible) {
+            return new JSONObject();
+        }
+        return found;
+    }
+
+    // --- Télécommande ---
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        String name = name(event.getKeyCode());
+        if (name == null || page == null) return super.dispatchKeyEvent(event);
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (name.equals("ok")) {                      // un appui long sur OK a son propre rôle
+            if (down && event.getRepeatCount() == 0) {
+                longPress = false;
+                okDown = true;
+            } else if (down && okDown && !longPress) {
+                longPress = true;
+                press("long");
+            } else if (!down) {                       // un relâchement seul vient d'une boîte de dialogue qui se ferme
+                if (okDown && !longPress && !event.isCanceled()) press("ok");
+                okDown = false;
+            }
+            return true;
+        }
+        if (down) press(name);
+        return true;
+    }
+
+    private void press(String name) {
+        page.evaluateJavascript("touche('" + name + "')", null);
+    }
+
+    private static String name(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: return "haut";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "bas";
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "gauche";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "droite";
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_BUTTON_A: return "ok";
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_ESCAPE:
+            case KeyEvent.KEYCODE_BUTTON_B: return "retour";
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+            case KeyEvent.KEYCODE_PAGE_UP: return "chaine+";
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+            case KeyEvent.KEYCODE_PAGE_DOWN: return "chaine-";
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return "pause";
+            case KeyEvent.KEYCODE_MEDIA_PLAY: return "lire";
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: return "arreter";
+            case KeyEvent.KEYCODE_MEDIA_STOP: return "stop";
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: return "avance";
+            case KeyEvent.KEYCODE_MEDIA_REWIND: return "recule";
+            case KeyEvent.KEYCODE_MEDIA_NEXT: return "suivant";
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_INFO: return "menu";
+            default: return null;
+        }
+    }
+
+    // --- Vie de l'application ---
+    @Override
+    protected void onStop() {
+        super.onStop();
+        recorder.release();
+        player.stop();                                 // rend la connexion de l'abonnement
+        closePhone();
+        if (page != null) {
+            page.evaluateJavascript("evenement('cache',{})", null);
+            page.onPause();
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (page != null) page.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        player.close();
+        recorder.close();
+        updater.close();
+        closePhone();
+        if (page != null) page.destroy();
+        page = null;
+        super.onDestroy();
+    }
+
+    private synchronized void closePhone() {
+        if (phone != null) phone.close();
+        phone = null;
+    }
+
+    // --- Pages et réseau ---
+    private class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return !HOST.equals(Uri.parse(url).getHost());      // l'interface ne quitte jamais l'application
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (!HOST.equals(url.getHost())) return null;       // images des listes
+            String path = url.getPath() == null ? "" : url.getPath().substring(1);
+            if (path.equals("net")) return answer("text/plain", new NetStream(url.getQueryParameter("u"), url.getQueryParameter("h"), url.getQueryParameter("b")));
+            if (path.startsWith("guide/")) {
+                final Uri question = url;
+                return answer("text/plain", new NetStream(new java.util.concurrent.Callable<String>() {
+                    @Override
+                    public String call() throws Exception { return guide.ask(question); }
+                }));
+            }
+            try {
+                String kind = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css"
+                        : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".ttf") ? "font/ttf" : "text/html";
+                return answer(kind, getAssets().open(path));
+            } catch (IOException absent) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Absent", null, new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        private WebResourceResponse answer(String kind, java.io.InputStream stream) {
+            Map<String, String> headers = new HashMap<String, String>();
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse(kind, "utf-8", 200, "OK", headers, stream);
+        }
+    }
+
+    // --- Ce que l'interface peut demander ---
+    private class Bridge {
+        @JavascriptInterface
+        public void lire(String url, String agent, double start, boolean live) {
+            player.play(url, agent, (long) (start * 1000), live);
+        }
+
+        @JavascriptInterface
+        public void arreter() { player.stop(); }
+
+        /** Langues et format lus au début de la vidéo ; la réponse arrive par l'événement « format ». */
+        @JavascriptInterface
+        public void format(final int id, final String url, final String agent) {
+            final int mine = Formats.next();
+            new Thread("format") {
+                @Override
+                public void run() { tell("format", Formats.read(url, agent, mine).json(id)); }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public void voix(int level) { player.voices(level); }
+
+        @JavascriptInterface
+        public void finFormat() { Formats.stop(); }
+
+        @JavascriptInterface
+        public void majInstalle(String url, String sha256) { updater.start(url, sha256); }
+
+        @JavascriptInterface
+        public boolean majPermise() { return updater.allowed(); }
+
+        @JavascriptInterface
+        public boolean majReglage() { return updater.askAllowed(); }
+
+        @JavascriptInterface
+        public String capacites() { return Screen.facts(MainActivity.this).toString(); }
+
+        @JavascriptInterface
+        public void pause(boolean on) { player.pause(on); }
+
+        @JavascriptInterface
+        public void aller(double seconds) { player.seek((long) (seconds * 1000)); }
+
+        @JavascriptInterface
+        public void piste(int track, String kind) { player.track(track, kind); }
+
+        @JavascriptInterface
+        public void image(String mode) { player.shape(mode); }
+
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean vlc(final String url, final String title, final double start) {
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(Uri.parse(url), "video/*");
+            intent.setPackage("org.videolan.vlc");
+            intent.putExtra("title", title);
+            if (start > 0) intent.putExtra("position", (long) (start * 1000));
+            else intent.putExtra("from_start", true);
+            try {
+                startActivity(intent);
+                return true;
+            } catch (ActivityNotFoundException absent) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void quitter() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { finish(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void guide(String source, String own, String backup, String channels) { guide.update(source, own, backup, channels); }
+
+        @JavascriptInterface
+        public void oublieGuide(final String source) {
+            new Thread() {
+                @Override
+                public void run() { guide.forget(source); }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public String enregistre(String id, String url, String agent, String ending, boolean live, double until, String path) {
+            return recorder.start(id, url, agent, ending, live, (long) (until * 1000), path);
+        }
+
+        @JavascriptInterface
+        public void arreteVideo(String id) { recorder.stop(id); }
+
+        @JavascriptInterface
+        public void supprimeVideo(String id, String path) { recorder.delete(id, path); }
+
+        @JavascriptInterface
+        public double place() { return recorder.folder().getUsableSpace(); }
+
+        /** Le direct s'écrit sur la télé pendant la pause. Le lecteur doit déjà avoir rendu la connexion. */
+        @JavascriptInterface
+        public boolean garde(String url, String agent) {
+            player.stop();
+            player.settle();
+            return recorder.hold(url, agent);
+        }
+
+        @JavascriptInterface
+        public String gardeDepuis(double moment) { return recorder.heldAt((long) moment); }
+
+        @JavascriptInterface
+        public String gardeInfos() { return recorder.heldFacts(); }
+
+        @JavascriptInterface
+        public void finGarde() { recorder.release(); }
+
+        /** Durées de connexion vers Internet et vers la source. Rien n'est envoyé. */
+        @JavascriptInterface
+        public void mesure(final String url) {
+            new Thread("mesure") {
+                @Override
+                public void run() {
+                    int web = reach("1.1.1.1", 443);
+                    if (web < 0) web = reach("8.8.8.8", 443);
+                    Uri own = Uri.parse(url);
+                    int server = own.getHost() == null ? -2 : reach(own.getHost(), own.getPort() > 0 ? own.getPort() : "https".equals(own.getScheme()) ? 443 : 80);
+                    tell("voyant", pack("internet", web, "serveur", server));
+                }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public boolean ouvrir(String url) {
+            if (!url.startsWith("https://www.youtube.com/") && !url.startsWith("market://")) return false;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                return true;
+            } catch (ActivityNotFoundException absent) {
+                return false;
+            }
+        }
+
+        /** Boîte de saisie d'Android : son clavier marche avec toutes les télécommandes. */
+        @JavascriptInterface
+        public void saisir(final int id, final String title, final String value, final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { ask(id, title, value, kind); }
+            });
+        }
+
+        @JavascriptInterface
+        public String telephone() {
+            closePhone();
+            try {
+                PhoneServer started = new PhoneServer(MainActivity.this);
+                synchronized (MainActivity.this) { phone = started; }
+                return started.address();
+            } catch (IOException error) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void finTelephone() { closePhone(); }
+    }
+
+    private static int reach(String host, int port) {
+        long begun = System.nanoTime();
+        java.net.Socket socket = new java.net.Socket();
+        try {
+            socket.connect(new java.net.InetSocketAddress(host, port), 3000);
+            return (int) Math.max(1, (System.nanoTime() - begun) / 1000000);
+        } catch (IOException none) {
+            return -1;
+        } catch (RuntimeException none) {
+            return -1;
+        } finally {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+                // déjà fermé
+            }
+        }
+    }
+
+    private void ask(final int id, String title, String value, String kind) {
+        final EditText box = new EditText(this);
+        box.setText(value);
+        box.setSelection(box.getText().length());
+        box.setSingleLine(true);
+        box.setInputType(InputType.TYPE_CLASS_TEXT | (kind.equals("adresse") ? InputType.TYPE_TEXT_VARIATION_URI
+                : kind.equals("secret") ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                : InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        box.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        final boolean[] done = {false};
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        done[0] = true;
+                        tell("saisie", pack("id", id, "texte", box.getText().toString()));
+                    }
+                }).setNegativeButton("Annuler", null).create();
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                if (!done[0]) tell("saisie", pack("id", id, "texte", JSONObject.NULL));
+            }
+        });
+        box.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView view, int action, KeyEvent event) {
+                if (action != EditorInfo.IME_ACTION_DONE) return false;
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                return true;
+            }
+        });
+        if (dialog.getWindow() != null)
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialog.show();
+        box.requestFocus();
+    }
+}
