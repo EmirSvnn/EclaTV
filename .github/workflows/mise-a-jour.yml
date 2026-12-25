@@ -1,0 +1,21 @@
+# Un seul fichier, maj.zip, contient la nouvelle version : il est rangé, effacé, puis la fabrication démarre.
+name: Mise a jour
+on: { push: { paths: ["maj*.zip"] } }
+permissions: { contents: write, actions: write }
+jobs:
+  ranger:
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - run: |
+          mkdir /tmp/n; unzip -q maj*.zip -d /tmp/n
+          for f in windows tv images README.md NOUVEAUTES.md .gitignore; do test -e "/tmp/n/$f"; rm -rf "$f"; cp -r "/tmp/n/$f" "$f"; done
+          rm -f maj*.zip
+          v=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' windows/eclatv/__init__.py)
+          git config user.name EclaTV; git config user.email eclatv@users.noreply.github.com
+          git reset -q --soft HEAD~1; git add -Af windows tv images; git add -A
+          git commit -qm "EclaTV $v"
+          git push --force-with-lease
+          gh workflow run publier.yml
