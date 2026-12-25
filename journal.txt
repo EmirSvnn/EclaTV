@@ -1,0 +1,23 @@
+OK    source nommee 
+OK    numero tape 
+OK    chaine 12 
+OK    chaine d'avant 
+peut parler : True
+OK    voix sans plantage 
+longueur du code 8
+OK    mauvais code : Ce n'est pas le bon code.
+relie a sdk_gphone64_x86_64
+OK    appareils 
+OK    reprise venue de la tele 
+OK    liste venue de la tele 
+OK    reprise venue du PC 
+OK    muette en arriere-plan
+OK    repond au retour 
+adresse http://10.0.2.16:45565/…
+OK    page du telephone 
+OK    fichier relu par le PC 
+OK    faux fichier refuse 
+RATE  question posee None au lieu de True
+OK    apres reprise 
+plantages : 0
+RATES ['question posee']

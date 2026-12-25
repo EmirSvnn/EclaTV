@@ -1,0 +1,63 @@
+Performing Streamed Install
+Success
+Starting: Intent { cmp=tv.eclatv/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: tv.eclatv/.MainActivity
+TotalTime: 3503
+WaitTime: 3509
+Complete
+3418
+12-25 20:53:26.160  1050  1050 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-25 20:53:43.022   552   606 V BackupManagerService: [UserID:0] restoreAtInstall pkg=tv.eclatv token=1 restoreSet=0
+12-25 20:53:43.409   552  2591 V SplashScreenExceptionList: SplashScreen checking exception for package tv.eclatv (target sdk:28) -> false
+12-25 20:53:43.412   920   963 V WindowManagerShell: Transition requested: android.os.BinderProxy@7585606 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=tv.eclatv/.MainActivity } baseActivity=ComponentInfo{tv.eclatv/tv.eclatv.MainActivity} topActivity=ComponentInfo{tv.eclatv/tv.eclatv.MainActivity} origActivity=null realActivity=ComponentInfo{tv.eclatv/tv.eclatv.MainActivity} numActivities=1 lastActiveTime=52612 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@976a4c7} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{6a2faf4 tv.eclatv.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-25 20:53:43.414   552  2591 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=tv.eclatv/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-25 20:53:43.569   552  1903 D CoreBackPreview: Window{8773fc2 u0 Splash Screen tv.eclatv}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@ba1b179, mPriority=0, mIsAnimationCallback=false}
+12-25 20:53:43.843  3418  3418 I tv.eclatv: Late-enabling -Xcheck:jni
+12-25 20:53:43.861  3418  3418 I tv.eclatv: Using CollectorTypeCC GC.
+12-25 20:53:43.862  3418  3418 W tv.eclatv: Unexpected CPU variant for x86: x86_64.
+12-25 20:53:43.862  3418  3418 W tv.eclatv: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, tremont, kabylake, default
+12-25 20:53:43.871   552   890 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10192, mPackageName='tv.eclatv, mAppProcessToken='null'}
+12-25 20:53:43.962   552   573 V WindowManager: Sent Transition #6 createdAt=12-25 20:53:43.348 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=tv.eclatv/.MainActivity } baseActivity=ComponentInfo{tv.eclatv/tv.eclatv.MainActivity} topActivity=ComponentInfo{tv.eclatv/tv.eclatv.MainActivity} origActivity=null realActivity=ComponentInfo{tv.eclatv/tv.eclatv.MainActivity} numActivities=1 lastActiveTime=52612 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{fc87fc4 Task{606f047 #8 type=standard A=10192:tv.eclatv}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{4e44ead tv.eclatv.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-25 20:53:43.963   552   573 V WindowManager:     info={id=6 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{fc87fc4 Task{606f047 #8 type=standard A=10192:tv.eclatv}}} m=OPEN f=NONE leash=Surface(name=Task=8)/@0x9e80edf sb=Rect(0, 0 - 1920, 1080) eb=Rect(0, 0 - 1920, 1080) d=0},{WCT{RemoteToken{bfc65e2 Task{edb2bd4 #1 type=home}}} m=TO_BACK f=SHOW_WALLPAPER leash=Surface(name=Task=1)/@0x230d397 sb=Rect(0, 0 - 1920, 1080) eb=Rect(0, 0 - 1920, 1080) d=0}]}
+12-25 20:53:44.084   552   584 I ActivityManager: Start proc 3418:tv.eclatv/u0a192 for next-top-activity {tv.eclatv/tv.eclatv.MainActivity}
+12-25 20:53:44.357   921   921 I SafetyLabelChangedBroadcastReceiver: received broadcast packageName: tv.eclatv, current user: UserHandle{0}, packageChangeEvent: NEW_INSTALL, intent user: UserHandle{0}
+12-25 20:53:44.392  3418  3418 W ziparchive: Unable to open '/data/app/~~66mBH4PPHdVo-jFSpttuhw==/tv.eclatv-qBZOn6WL_YwYMWvom8bDtg==/base.dm': No such file or directory
+12-25 20:53:44.392  3418  3418 W ziparchive: Unable to open '/data/app/~~66mBH4PPHdVo-jFSpttuhw==/tv.eclatv-qBZOn6WL_YwYMWvom8bDtg==/base.dm': No such file or directory
+12-25 20:53:44.449  1145  1145 D CarrierSvcBindHelper: onPackageAdded: tv.eclatv
+12-25 20:53:44.474  1145  1416 D ImsResolver: maybeAddedImsService, packageName: tv.eclatv
+12-25 20:53:44.625  3418  3418 D nativeloader: Configuring clns-6 for other apk /data/app/~~66mBH4PPHdVo-jFSpttuhw==/tv.eclatv-qBZOn6WL_YwYMWvom8bDtg==/base.apk. target_sdk_version=28, uses_libraries=, library_path=/data/app/~~66mBH4PPHdVo-jFSpttuhw==/tv.eclatv-qBZOn6WL_YwYMWvom8bDtg==/lib/x86_64:/data/app/~~66mBH4PPHdVo-jFSpttuhw==/tv.eclatv-qBZOn6WL_YwYMWvom8bDtg==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/tv.eclatv
+12-25 20:53:44.660  3418  3418 V GraphicsEnvironment: ANGLE GameManagerService for tv.eclatv: false
+12-25 20:53:44.660  3418  3418 V GraphicsEnvironment: tv.eclatv is not listed in per-application setting
+12-25 20:53:44.950  3418  3418 E tv.eclatv: Failed to open APK '/data/resource-cache/com.android.systemui-neutral-hvyV.frro': Invalid file
+12-25 20:53:44.951  3418  3418 E tv.eclatv: Failed to open APK '/data/resource-cache/com.android.systemui-accent-BiBN.frro': Invalid file
+12-25 20:53:44.951  3418  3418 E tv.eclatv: Failed to open APK '/data/resource-cache/com.android.systemui-dynamic-JWtg.frro': Invalid file
+12-25 20:53:44.963  3418  3418 W tv.eclatv: Entry not found
+12-25 20:53:45.000  3418  3418 W tv.eclatv: Accessing hidden method Landroid/os/Trace;->isTagEnabled(J)Z (unsupported, reflection, allowed)
+12-25 20:53:45.000  3418  3418 W tv.eclatv: Accessing hidden method Landroid/os/Trace;->traceBegin(JLjava/lang/String;)V (unsupported, reflection, allowed)
+12-25 20:53:45.000  3418  3418 W tv.eclatv: Accessing hidden method Landroid/os/Trace;->traceEnd(J)V (unsupported, reflection, allowed)
+12-25 20:53:45.000  3418  3418 W tv.eclatv: Accessing hidden method Landroid/os/Trace;->asyncTraceBegin(JLjava/lang/String;I)V (unsupported, reflection, allowed)
+12-25 20:53:45.000  3418  3418 W tv.eclatv: Accessing hidden method Landroid/os/Trace;->asyncTraceEnd(JLjava/lang/String;I)V (unsupported, reflection, allowed)
+12-25 20:53:45.033  3418  3532 I cr_VariationsUtils: Failed reading seed file "/data/user/0/tv.eclatv/app_webview/variations_seed_new"
+12-25 20:53:45.033  3418  3532 I cr_VariationsUtils: Failed reading seed file "/data/user/0/tv.eclatv/app_webview/variations_seed"
+12-25 20:53:45.173   552   584 I ActivityManager: Start proc 3551:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0ai9000 for  {tv.eclatv/org.chromium.content.app.SandboxedProcessService0:0}
+12-25 20:53:45.503  3418  3572 E chromium: [ERROR:simple_file_enumerator.cc(21)] opendir /data/user/0/tv.eclatv/cache/WebView/Default/HTTP Cache/Code Cache/wasm: No such file or directory (2)
+12-25 20:53:45.504  3418  3570 E chromium: [ERROR:simple_file_enumerator.cc(21)] opendir /data/user/0/tv.eclatv/cache/WebView/Default/HTTP Cache/Code Cache/js: No such file or directory (2)
+12-25 20:53:45.964   552  1903 D CoreBackPreview: Window{514a033 u0 tv.eclatv/tv.eclatv.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@b6defe4, mPriority=0, mIsAnimationCallback=false}
+12-25 20:53:46.258  1145  1145 D CarrierSvcBindHelper: onPackageModified: tv.eclatv
+12-25 20:53:46.637   552   573 W ziparchive: Unable to open '/data/app/~~66mBH4PPHdVo-jFSpttuhw==/tv.eclatv-qBZOn6WL_YwYMWvom8bDtg==/base.dm': No such file or directory
+12-25 20:53:46.639   552   573 I ActivityTaskManager: Displayed tv.eclatv/.MainActivity for user 0: +3s503ms
+12-25 20:53:46.841  1145  1416 D ImsResolver: maybeAddedImsService, packageName: tv.eclatv
+12-25 20:53:47.251   552  2038 I ImeTracker: tv.eclatv:6b68753: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-25 20:53:47.251   552  2038 I ImeTracker: tv.eclatv:6b68753: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-25 20:53:47.267  1664  1664 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=tv.eclatv fieldId=0 fieldName=null extras=null}, false)
+12-25 20:53:47.900   552  1901 W InputManager-JNI: Input channel object '8773fc2 Splash Screen tv.eclatv (client)' was disposed without first being removed with the input manager!
+12-25 20:53:47.908   552  2042 D CoreBackPreview: Window{8773fc2 u0 Splash Screen tv.eclatv EXITING}: Setting back callback null
+12-25 20:53:50.104   552   907 W ProcessStats: Tracking association SourceState{b99c50e tv.eclatv/10192 BTop #1456} whose proc state 2 is better than process ProcessState{3b30a7d com.google.android.gms.persistent/10128 pkg=com.google.android.gms} proc state 4 (14967 skipped)
+12-25 20:53:54.414  1805  1805 I AiAiEcho: AppFetcherImplV2 updateApps package:[tv.eclatv], userId:[0], reason:[package is added.].
+12-25 20:53:54.415  1805  1805 I AiAiEcho: AppFetcherImpl onPackageChanged tv.eclatv.
+12-25 20:53:54.417  1805  3552 I AiAiEcho: AppIndexer Package:[tv.eclatv] UserProfile:[0] Enabled:[true].
+12-25 20:53:54.418  1805  3552 I AiAiEcho: AppFetcherImplV2 updateApps package:[tv.eclatv], userId:[0], reason:[package is updated.].
+12-25 20:53:54.717  1576  3938 I BlockstoreStorage: Clearing Blockstore Data for package tv.eclatv [CONTEXT service_id=258 ]
+12-25 20:53:54.751  1511  4061 I FontLog : Package tv.eclatv has no metadata [CONTEXT service_id=132 ]
