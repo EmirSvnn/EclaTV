@@ -209,5 +209,10 @@ def test_pictures_are_kept_on_disk(tmp_path, monkeypatch):
     second._ask = lambda url: pytest.fail("déjà sur le disque")
     second.get("http://h/a.jpg")
     assert wait(second, "http://h/a.jpg").height() == 450
-    pictures.clear()
+    end = time.time() + 5
+    while list((tmp_path / "images").glob("*")) and time.time() < end:       # l'antivirus de Windows peut tenir un fichier un instant
+        pictures.clear()
     assert not list((tmp_path / "images").glob("*"))
+    locked = tmp_path / "images" / "dossier"                                  # impossible à effacer : sans planter
+    locked.mkdir()
+    pictures.clear()

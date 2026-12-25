@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
@@ -33,9 +33,16 @@ def light(url: str, width: int) -> str:
     return TMDB.sub(rf"\g<1>w{size}/", url)
 
 
-def clear() -> None:
-    for file in FOLDER.glob("*") if FOLDER and FOLDER.exists() else ():
+def _drop(file: Path) -> None:
+    try:
         file.unlink(missing_ok=True)
+    except OSError:                     # occupé un instant, par l'antivirus par exemple : la prochaine fois
+        pass
+
+
+def clear() -> None:
+    for file in list(FOLDER.glob("*")) if FOLDER and FOLDER.exists() else ():
+        _drop(file)
 
 
 def tidy() -> None:
@@ -48,7 +55,7 @@ def tidy() -> None:
         if total <= ROOM * .8:
             break
         total -= size
-        file.unlink(missing_ok=True)
+        _drop(file)
 
 
 class _Read(QRunnable):
@@ -67,7 +74,7 @@ class _Read(QRunnable):
             if fresh:
                 image = QImage.fromData(self.data)
             elif self.path:
-                image = QImage(str(self.path))
+                image = QImage.fromData(self.path.read_bytes())
                 if not image.isNull():
                     os.utime(self.path)
             if not image.isNull() and (fresh or image.width() > self.size.width()):
@@ -75,9 +82,10 @@ class _Read(QRunnable):
                     image = image.scaled(self.size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 if fresh and self.path:
                     self.path.parent.mkdir(parents=True, exist_ok=True)
-                    part = self.path.with_suffix(f".{id(self)}")
-                    image.save(str(part), "PNG" if image.hasAlphaChannel() else "JPG", -1 if image.hasAlphaChannel() else 88)
-                    os.replace(part, self.path)
+                    kept = QBuffer()                 # écrit d'un coup par Python : Windows ne garde rien d'ouvert
+                    kept.open(QIODevice.OpenModeFlag.WriteOnly)
+                    image.save(kept, "PNG" if image.hasAlphaChannel() else "JPG", -1 if image.hasAlphaChannel() else 88)
+                    self.path.write_bytes(kept.data().data())
         except OSError:                 # disque plein ou dossier interdit : l'image reste en mémoire
             pass
         try:
@@ -155,10 +163,7 @@ class Pictures(QObject):
         if image.isNull() and not fresh:      # fichier abîmé : on redemande
             path = self.path(url)
             if path:
-                try:
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    return self._keep(url, None)
+                _drop(path)
             return self._ask(url)
         pixmap = None
         if not image.isNull():

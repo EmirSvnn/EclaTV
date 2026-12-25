@@ -886,9 +886,11 @@ class Window(QMainWindow):
         on("Ctrl+F", self._focus_search, True)
         on("Escape", self._escape, True)
         # Dans la recherche, ces touches doivent écrire, pas commander le lecteur.
-        QApplication.instance().focusChanged.connect(
-            lambda _old, new: [s.setEnabled(not isinstance(new, QLineEdit))
-                               for s in self.letter_shortcuts])
+        QApplication.instance().focusChanged.connect(self._typing)
+
+    def _typing(self, _old, new):
+        for shortcut in self.letter_shortcuts:
+            shortcut.setEnabled(not isinstance(new, QLineEdit))
 
     def _first_messages(self):
         if self.store.warning:
