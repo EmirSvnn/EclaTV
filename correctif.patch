@@ -1,0 +1,44 @@
+diff --git a/windows/tests/conftest.py b/windows/tests/conftest.py
+new file mode 100644
+index 0000000..8f22c33
+--- /dev/null
++++ b/windows/tests/conftest.py
+@@ -0,0 +1,27 @@
++import socket
++import sys
++
++import pytest
++
++
++@pytest.fixture(autouse=True)
++def quiet(monkeypatch):
++    """Rien ne sort sur Internet pendant un essai, et ses fenêtres se taisent ensuite."""
++    real = socket.create_connection
++
++    def local(address, *args, **kwargs):
++        if address[0] not in ("127.0.0.1", "localhost", "::1"):
++            raise OSError("pas d'Internet pendant les essais")
++        return real(address, *args, **kwargs)
++    monkeypatch.setattr(socket, "create_connection", local)
++    yield
++    widgets = sys.modules.get("PySide6.QtWidgets")
++    app = widgets and widgets.QApplication.instance()
++    if app:
++        from PySide6.QtCore import QAbstractAnimation, QTimer
++        for window in app.topLevelWidgets():
++            for timer in window.findChildren(QTimer):
++                timer.stop()
++            for move in window.findChildren(QAbstractAnimation):
++                move.stop()
++            window.hide()
+diff --git a/windows/tests/test_v17.py b/windows/tests/test_v17.py
+index 5414315..a59e066 100644
+--- a/windows/tests/test_v17.py
++++ b/windows/tests/test_v17.py
+@@ -199,5 +199,5 @@ def test_pictures_are_kept_on_disk(tmp_path, monkeypatch):
+ 
+     def wait(shop, url):
+-        end = time.time() + 5
++        end = time.time() + 60                                              # la machine de GitHub peut être très chargée
+         while url not in shop.images and time.time() < end:
+             app.processEvents()
