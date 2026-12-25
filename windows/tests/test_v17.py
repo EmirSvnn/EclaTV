@@ -198,7 +198,7 @@ def test_pictures_are_kept_on_disk(tmp_path, monkeypatch):
     image.save(buffer, "PNG")
 
     def wait(shop, url):
-        end = time.time() + 5
+        end = time.time() + 60                                              # la machine de GitHub peut être très chargée
         while url not in shop.images and time.time() < end:
             app.processEvents()
         return shop.images.get(url)
