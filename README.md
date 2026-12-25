@@ -1,3 +1,5 @@
+**Français** · [English](README.en.md)
+
 <p align="center"><img src="images/pub-accueil.png" alt="EclaTV : tes chaînes, tes films, ta télé. Un seul lecteur, sur PC et sur télé."></p>
 
 <p align="center">
