@@ -1,0 +1,54 @@
+name: Essai
+on:
+  push:
+    branches: [essai]
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outils
+        shell: bash
+        run: |
+          curl -fsSL --retry 5 -o vlc.zip https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip && unzip -q vlc.zip -d vlc
+          python -m pip install -q -r windows/requirements.txt pytest
+      - name: Essai
+        shell: python
+        run: |
+          import os, re, subprocess, sys
+          os.chdir("windows")
+          vlc = os.path.abspath("../vlc/vlc-3.0.21")
+          os.environ.update(PYTHON_VLC_MODULE_PATH=vlc, PYTHON_VLC_LIB_PATH=vlc + r"\libvlc.dll")
+          f = "tests/test_v17.py"
+          t = open(f, encoding="utf-8").read()
+          a = t.index("        end = time.time() + 5\n        while url not in shop.images")
+          b = t.index("        return shop.images.get(url)", a)
+          import textwrap
+          t = t[:a] + textwrap.indent('''import faulthandler, sys
+          start = time.time(); worst = turns = 0
+          faulthandler.dump_traceback_later(3, file=sys.__stderr__)
+          pool = pictures.workers()
+          while url not in shop.images and time.time() < start + 40:
+              x = time.time(); app.processEvents(); worst = max(worst, time.time() - x); turns += 1
+          faulthandler.cancel_dump_traceback_later()
+          print("DIAG", round(time.time() - start, 2), "pire", round(worst, 2), "tours", turns, "actifs", pool.activeThreadCount(), "sur", pool.maxThreadCount(), "fichiers", len(list((tmp_path / "images").glob("*"))), "fenetres", len(app.topLevelWidgets()), file=sys.__stderr__, flush=True)
+          ''', ' ' * 8) + t[b:]
+          open(f, "w", encoding="utf-8").write(t)
+          for i in range(4):
+              r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "--tb=short"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+              out = r.stdout + r.stderr
+              print("=== tour", i, r.returncode)
+              print("\n".join(l for l in out.splitlines() if re.search(r"DIAG|FAILED|passed|Error|^  File|Timeout|Thread", l))[-6000:], flush=True)
