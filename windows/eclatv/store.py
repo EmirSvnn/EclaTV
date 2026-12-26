@@ -29,6 +29,7 @@ DEFAULTS = {
     "poster_size": 162,       # largeur des affiches
     "ratings": True,          # notes sur les affiches
     "updates": True,          # chercher une nouvelle version au démarrage
+    "seen": "",               # dernière version dont les nouveautés ont été montrées
     "skipped": "",            # version que l'on ne veut pas
     "badges": True,           # « 4K HDR » sur les affiches
     "probe": True,            # lire le début des films pour connaître langues et format
@@ -41,6 +42,8 @@ DEFAULTS = {
     "ask_quality": True,      # demander laquelle à l'ouverture
     "quality": 2,             # qualité préférée : 0 SD, 1 HD, 2 FHD, 3 4K
     "hide_separators": True,  # lignes décoratives des listes, comme « ##### SPORT ##### »
+    "tap": 10,                # un appui sur une flèche, en secondes
+    "taps": 30,               # deux appuis
     "jump_long": 300,
     "intro_skip": 85,
     "countdown": 8,           # secondes avant l'épisode suivant
@@ -188,6 +191,7 @@ class Store:
         self.teams: list[dict] = []           # équipes suivies : nom, nom complet, sport
         self.fixes: dict[str, str] = {}       # titres corrigés à la main
         self.intros: dict[str, list] = {}     # série → [début, durée] de son intro
+        self.tracks: dict[str, list] = {}     # langues lues dans chaque vidéo : [quand, sons, sous-titres]
         self.covers: dict[str, str] = {}      # affiches choisies à la main
         self.names: dict[str, str] = {}       # chaînes renommées
         self.volumes: dict[str, int] = {}     # volume de chaque chaîne
@@ -220,6 +224,7 @@ class Store:
             self.code = dict(saved.get("code", {}))
             self.fixes = dict(saved.get("fixes", {}))
             self.covers = {str(k): str(v) for k, v in dict(saved.get("covers", {})).items()}
+            self.tracks = {str(k): [int(v[0]), [str(x) for x in v[1]], [str(x) for x in v[2]]] for k, v in dict(saved.get("tracks", {})).items()}
             self.intros = {str(k): [int(v[0]), int(v[1])] for k, v in dict(saved.get("intros", {})).items()}
             self.volumes = dict(saved.get("volumes", {}))
             self.choices = dict(saved.get("choices", {}))
@@ -383,7 +388,7 @@ class Store:
             "sources": [s.to_dict() for s in self.sources],
             "current_source": self.current_source, "volume": self.volume,
             "settings": self.settings, "names": self.names, "locks": self.locks, "code": self.code,
-            "fixes": self.fixes, "covers": self.covers, "intros": dict(list(self.intros.items())[-500:]), "volumes": self.volumes, "choices": self.choices, "profile": self.profile.id,
+            "fixes": self.fixes, "covers": self.covers, "tracks": dict(sorted(self.tracks.items(), key=lambda x: x[1][0])[-900:]), "intros": dict(list(self.intros.items())[-500:]), "volumes": self.volumes, "choices": self.choices, "profile": self.profile.id,
             "profiles": [asdict(p) for p in self.profiles]})
 
     # --- Films et séries ---
@@ -403,6 +408,10 @@ class Store:
 
     def order(self, page: str) -> list:
         return self.orders.get(f"{self.current_source}:{page}") or []
+
+    def lines(self, group: str) -> list:
+        """L'ordre des chaînes d'une catégorie, ou des favoris avec « *favoris »."""
+        return self.order(f"c:{group}")
 
     def set_order(self, page: str, names: list) -> None:
         key = f"{self.current_source}:{page}"
@@ -464,7 +473,7 @@ class Store:
             self.save_library()
         self.profile = current
         self._open_profile()
-        for kept in (self.fixes, self.names, self.locks, self.volumes, self.choices, self.covers, self.intros):
+        for kept in (self.fixes, self.names, self.locks, self.volumes, self.choices, self.covers, self.intros, self.tracks):
             for key in [k for k in kept if gone(k)]:
                 del kept[key]
         for name in ("chaines", "films"):

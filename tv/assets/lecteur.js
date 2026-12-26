@@ -15,6 +15,7 @@ function direct(t, v, rangs) {
 function joue(t, e, episodes, de) {
   const x = e || t, local = videos.find(v => v.de1 === x.genre + ":" + x.id && v.etat === "fini" && v.chemin);
   lance({live: false, t, e, episodes, urls: local ? [local.chemin] : x.urls, video: !!local, agent: x.agent || "", nom: t.nom, sous: e ? T("S{0}:É{1}", e.saison, e.numero) : "", cle: x.genre + ":" + x.id, place: de || 0, duree: 0});
+  if (e && voulues[t.id] && enLecture) enLecture.veut = voulues[t.id];
 }
 function joueVideo(v, de) { lance({live: false, video: true, t: v, urls: [v.chemin], agent: "", nom: v.nom, sous: String(v.sous || ""), cle: "video:" + v.id, place: de, duree: 0}); }
 function joueReplay(t, v, p, de) {
@@ -270,7 +271,11 @@ function avancement() {
   l.barre.firstChild.style.width = p + "%"; l.barre.style.setProperty("--p", p + "%");
 }
 function bascule() { const l = enLecture; if (l.live) return pauseDirect(); if (l.etat === "lecture") Natif.pause(true); else if (l.etat === "pause") Natif.pause(false); }
-let minuteurSaut = 0;
+let minuteurSaut = 0, minuteurDit = 0;
+function montreSaut(sens, s) {
+  const e = boiteNumero(); e.textContent = ""; e.appendChild(el("b", "", (sens > 0 ? "+ " : "− ") + (s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + s % 60 : "") : s + " s"))); e.hidden = false;
+  clearTimeout(minuteurDit); minuteurDit = setTimeout(() => { if (!chiffres) e.hidden = true; }, 900);
+}
 function envoieSaut(l) {
   const v = l.vise; apprendIntro(l, v); l.place = v; l.vise = undefined; l.sourd = Date.now() + 1500; l.placeQuand = 0;
   if (l.replay) joueReplay(l.replay.t, l.replay.v, l.replay.p, v); else Natif.aller(v);
@@ -280,15 +285,16 @@ function saute(sens) {
   const l = enLecture;
   if (l.live && !l.garde) { if (sens < 0) avis("Mets d'abord le direct en pause pour pouvoir revenir en arrière."); return; }
   if (l.etat === "ouverture" && !l.replay) return;
-  // Plusieurs appuis de suite avancent de plus en plus, et la vidéo ne bouge qu'à la fin.
-  l.elan = Date.now() - (l.dernier || 0) < 700 ? Math.min(6, (l.elan || 1) + .5) : 1; l.dernier = Date.now();
-  const pas = sens * R.saut * l.elan;
+  /* Un appui : 10 s. Deux : 30 s en tout. Ensuite, 30 s de plus à chaque fois. La vidéo ne bouge qu'à la fin. */
+  const suite1 = Date.now() - (l.dernier || 0) < 600 && l.sens === sens; l.elan = suite1 ? l.elan + 1 : 1; l.dernier = Date.now(); l.sens = sens;
+  if (!suite1) l.base = l.garde ? l.garde.vise || vuGarde(l) : l.vise === undefined ? l.place : l.vise;
+  const saut = l.elan === 1 ? R.sautUn : Math.max(R.sautDeux, R.sautUn) * (l.elan - 1), pas = sens * saut; montreSaut(sens, saut);
   clearTimeout(minuteurSaut);
   if (l.garde) {
-    const i = JSON.parse(Natif.gardeInfos()); l.garde.vise = Math.max(i.debut, Math.min(i.fin, (l.garde.vise || vuGarde(l)) + pas * 1000));
+    const i = JSON.parse(Natif.gardeInfos()); l.garde.vise = Math.max(i.debut, Math.min(i.fin, l.base + pas * 1000));
     minuteurSaut = setTimeout(() => { if (enLecture !== l || !l.garde) return; const v = l.garde.vise; l.garde.vise = 0; if (v >= i.fin - 3000) auDirect(); else if (l.garde.etat === "pause") { l.garde.moment = v; avancement(); } else liseGarde(v); }, 600);
   } else {
-    l.vise = Math.max(0, Math.min((l.duree || 1e6) - 5, (l.vise === undefined ? l.place : l.vise) + pas)); l.place = l.vise;
+    l.vise = Math.max(0, Math.min((l.duree || 1e6) - 5, l.base + pas)); l.place = l.vise;
     minuteurSaut = setTimeout(() => { if (enLecture === l && l.vise !== undefined) envoieSaut(l); }, l.replay ? 900 : 450);
   }
   if (!l.bas) dessineLecteur(true); else { avancement(); clearTimeout(minuteurBas); minuteurBas = setTimeout(cacheBas, 5000); }
@@ -329,7 +335,7 @@ function evenementLecteur(nom, d) {
   const l = enLecture;
   if (!l) return;
   if (nom === "ouverture") { l.tour = d.tour; return; }
-  if (d.tour === l.tour && nom === "pistes") { l.pistes = d.pistes; return; }
+  if (d.tour === l.tour && nom === "pistes") { l.pistes = d.pistes; choisitVoulue(l); return; }
   if (d.tour === l.tour && (nom === "sansimage" || nom === "sansson")) { avis(T(nom === "sansimage" ? "Ta télé ne sait pas afficher cette image ({0}). Essaie une autre qualité, ou VLC." : "Aucun son lisible dans cette vidéo ({0}). Essaie une autre langue, ou VLC.", d.format)); return; }
   if (nom === "sansvoix") { regleVoix(0); return avis("Cette télé ne permet pas ce réglage du son."); }
   if (d.tour !== l.tour) return;                 // vient d'une vidéo déjà quittée
@@ -337,7 +343,8 @@ function evenementLecteur(nom, d) {
     clearTimeout(veille);
     if (d.duree !== undefined) { if (!l.replay) l.duree = d.duree; l.pistes = d.pistes || []; }
     const debut = l.etat === "ouverture";
-    l.etat = "lecture"; l.attente = false;
+    l.etat = "lecture"; l.attente = false; choisitVoulue(l);
+    if (l.enLigne) { l.enLigne = false; chercheSous(); }
     if (l.garde) { l.garde.etat = "lecture"; l.garde.depuis = Date.now(); }
     if (debut) { l.quand = Date.now(); if (R.voyant !== "jamais" && !l.mesure) { l.mesure = true; mesure(); } setTimeout(() => { if (enLecture === l && l.etat === "lecture") examine(l); }, 2500); }
     dessineLecteur(debut);

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QTabBar, QVBoxLayout, QWidget)
 
 from eclatv.i18n import tr
@@ -91,6 +91,69 @@ class Ranks(QListWidget):
         self.scrollToItem(items[0])
 
 
+class Order(QDialog):
+    """Le 1er pays, le 2e, le 3e…"""
+
+    def __init__(self, parent, found, chosen):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Ordre des pays"))
+        self.setMinimumSize(420, 460)
+        self.list = QListWidget()
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.setDefaultDropAction(Qt.DropAction.MoveAction)
+        names = {c[0]: c[1] for c in COUNTRIES}
+        rest = sorted((c for c in found if c not in chosen), key=lambda c: -len(found[c]))
+        for code in [c for c in chosen if c in found] + rest:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, (code, f"{names[code]}  ·  {len(found[code])}"))
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsDragEnabled)
+            item.setCheckState(Qt.CheckState.Checked if code in chosen else Qt.CheckState.Unchecked)
+            self.list.addItem(item)
+        words = QLabel(tr("Coche les pays dans l'ordre voulu : le 1er, puis le 2e, le 3e… Tu peux aussi les glisser à la souris. Le reste suit.") if found else
+                       tr("Aucun pays reconnu dans ces noms"), objectName="soft", wordWrap=True)
+        ok, cancel = QPushButton(tr("Ranger"), objectName="main", default=True, enabled=bool(found)), QPushButton(tr("Annuler"), autoDefault=False)
+        ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        ends = QHBoxLayout()
+        ends.addStretch()
+        ends.addWidget(cancel)
+        ends.addWidget(ok)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(12)
+        layout.addWidget(words)
+        layout.addWidget(self.list, 1)
+        layout.addLayout(ends)
+        self._name()
+        self.list.itemChanged.connect(self._ticked)
+        self.list.model().rowsMoved.connect(self._name)
+        self.list.model().rowsInserted.connect(lambda: QTimer.singleShot(0, self._name))
+
+    def codes(self):
+        return [i.data(Qt.ItemDataRole.UserRole)[0] for i in map(self.list.item, range(self.list.count())) if i.checkState() == Qt.CheckState.Checked]
+
+    def _ticked(self, item):
+        """Un pays coché prend la place suivante ; décoché, il redescend."""
+        on = item.checkState() == Qt.CheckState.Checked
+        many = len(self.codes())
+        self.list.blockSignals(True)
+        row = self.list.row(item)
+        self.list.insertItem(many - 1 if on else many, self.list.takeItem(row))
+        self.list.blockSignals(False)
+        self.list.setCurrentItem(item)
+        self._name()
+
+    def _name(self, *_):
+        self.list.blockSignals(True)
+        place = 0
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            on = item.checkState() == Qt.CheckState.Checked
+            place += on
+            item.setText((f"{place}.  " if on else "") + item.data(Qt.ItemDataRole.UserRole)[1])
+        self.list.blockSignals(False)
+
+
 class Categories(QDialog):
     PAGES = (("accueil", tr("Accueil")), ("tv", "TV"), ("film", tr("Films")), ("serie", tr("Séries")))
 
@@ -135,7 +198,7 @@ class Categories(QDialog):
             return made
         button(tr("Tout afficher"), lambda: self._check(True))
         button(tr("Tout masquer"), lambda: self._check(False))
-        self.first = button(tr("Un pays en premier"), self._country)
+        self.first = button(tr("Ordre des pays…"), self._country)
         button(tr("Ordre d'origine"), self._origin)
         tools.addStretch()
         button("↑", lambda: self.active.step(-1), tr("Monter"))
@@ -155,6 +218,7 @@ class Categories(QDialog):
             layout.addLayout(part)
         layout.addLayout(sides, 1)
         layout.addLayout(ends)
+        self.chosen: dict[str, list] = {}
         self.active, self.kept, self.page, self._origins = self.groups, {}, "", set()
         self.tabs.currentChanged.connect(lambda i: self.show_page(self.PAGES[i][0]))
         mode = {"home": "accueil", "film": "film", "serie": "serie"}.get(window.mode, "tv")
@@ -221,16 +285,16 @@ class Categories(QDialog):
         return found
 
     def _country(self):
-        found, menu = self.countries(), QMenu(self)
-        for code, name, *_ in sorted((c for c in COUNTRIES if c[0] in found), key=lambda c: -len(found[c[0]])):
-            menu.addAction(f"{name}  ·  {len(found[code])}", lambda c=code: self.put_first(c))
-        if not found:
-            menu.addAction(tr("Aucun pays reconnu dans ces noms")).setEnabled(False)
-        menu.exec(self.first.mapToGlobal(self.first.rect().bottomLeft()))
+        dialog = Order(self, self.countries(), self.chosen.get(self.page, []))
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.chosen[self.page] = dialog.codes()
+            self.put_first(*dialog.codes())
 
-    def put_first(self, code):
-        names, mine = self.groups.names(), self.countries().get(code, [])
-        self.groups.fill(mine + [n for n in names if n not in mine], self.groups.hidden())
+    def put_first(self, *codes):
+        """Les catégories du premier pays, puis du deuxième… Le reste suit, dans son ordre."""
+        names, found = self.groups.names(), self.countries()
+        first = [n for code in codes for n in found.get(code, [])]
+        self.groups.fill(first + [n for n in names if n not in first], self.groups.hidden())
         self.groups.scrollToTop()
 
     def _save(self):

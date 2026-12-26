@@ -1,15 +1,10 @@
-Version 1.0, la même sur la télé et sur le PC.
+Version 1.0.1, la même sur la télé et sur le PC.
 
-- **Synchronisation** entre la télé et le PC, par ta box : reprises, favoris, « Ma liste » et catégories. Sans compte. Réglages › Sauvegarde et synchro
-- **Catégories affichées** : coche ce que tu veux voir, change l'ordre, mets un pays en premier. Aussi pour les rangées de l'accueil
-- **Titres similaires** en bas de chaque film et série, et une rangée **Pour toi**
-- **Nouveaux épisodes** : une rangée et une étiquette pour les séries que tu suis
-- **Reprendre** : un titre se retire avec un appui long (télé) ou un clic droit (PC)
-- **Zapping** : tape le numéro de la chaîne, ou reviens à la chaîne d'avant (appui long sur OK, ou touche Retour arrière sur PC)
-- **Sauvegarde** protégée par mot de passe, à reprendre sur une télé ou un PC
-- **Sources** : un nom pour chacune, et un geste pour passer de l'une à l'autre
-- **Recherche vocale** sur la télé, si elle a un micro
-- Cinq ambiances sobres : Noir pur, Ardoise, Nuit, Sable, Sapin
-- Affiches plus propres : note et qualité passent dessous
-
-**Le numéro repart à 1.0** : les versions 1.8 et plus anciennes ne la proposent pas toutes seules. Installe-la une fois à la main par-dessus, tes données restent.
+- **Audio et sous-titres** : sur la fiche d'un film ou d'un épisode, EclaTV cherche les langues cachées dans toutes les versions et lance la bonne (télé et PC)
+- **Avance rapide** : un appui sur ← ou → = 10 secondes, deux appuis = 30 secondes, à changer dans les Réglages (télé et PC)
+- **Barre de lecture** : un clic n'importe où y va tout droit, pareil pour le volume (PC)
+- **Ranger à la souris** : garde le clic appuyé sur une chaîne ou une catégorie et pose-la où tu veux (PC). L'ordre arrive aussi sur la télé si les deux sont reliés
+- **Ordre des pays** : un 1er pays, puis un 2e, un 3e… (télé et PC)
+- **Combats en PPV** : l'onglet Sport les reconnaît dans le nom des chaînes, comme « UFC Fight Night », et réunit les chaînes PPV (télé et PC)
+- **Voix claires** : le bouton change de couleur et affiche le niveau (PC)
+- **Nouveautés** : une fenêtre les montre une fois après chaque mise à jour (télé et PC)

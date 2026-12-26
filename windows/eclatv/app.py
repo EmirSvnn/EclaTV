@@ -22,10 +22,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
-from eclatv.i18n import comma, tr
+from eclatv.i18n import colon, comma, tr
 from eclatv import share
 from eclatv.categories_view import Categories, arrange
+from eclatv.moves import ClickSlider, Mover
+from eclatv.news import News, since
 from eclatv.share import Share
+from eclatv.tracks_view import text_place, wide
 from eclatv import APP_NAME, VERSION, catalog, discover, formats, jellyfin, replay, sources, stalker, subtitles
 from eclatv.discover import Rows
 from eclatv.epg import Guide, backup_country
@@ -99,6 +102,12 @@ class ChannelModel(QAbstractListModel):
         if role == Qt.ItemDataRole.UserRole:
             return channel
         return None
+
+    def flags(self, index):
+        return super().flags(index) | (Qt.ItemFlag.ItemIsDragEnabled if index.isValid() else Qt.ItemFlag.ItemIsDropEnabled)
+
+    def supportedDropActions(self):
+        return Qt.DropAction.CopyAction
 
     def show(self, rows):
         self.beginResetModel()
@@ -386,6 +395,22 @@ def ask_certificate(parent, error) -> bool:
 
 # --- Fenêtre --------------------------------------------------------------
 
+class Timeline(QWidget):
+    """La barre de lecture prévient quand elle apparaît ou disparaît."""
+
+    def __init__(self, changed):
+        super().__init__()
+        self.changed = changed
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.changed()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.changed()
+
+
 class Video(QWidget):
     double = Signal()
 
@@ -501,6 +526,8 @@ class Window(QMainWindow):
         self.number_bubble = motion.NumberBubble(self)
         self.number_timer = QTimer(self, singleShot=True, interval=1700)
         self.number_timer.timeout.connect(self._open_number)
+        self.tap_timer = QTimer(self, singleShot=True)
+        self.tap_timer.timeout.connect(self._land)
         self.player.stalled.connect(self.health.cut)
         self.player.set_volume(store.volume)
         self._apply_settings()
@@ -529,10 +556,24 @@ class Window(QMainWindow):
         self.sync_timer.timeout.connect(self.sync)
         self.sync_timer.start()
         QTimer.singleShot(4000, self.sync)
+        QTimer.singleShot(1500, self, self._show_news)
         if store.settings["updates"] and update.possible():
             QTimer.singleShot(8000, lambda: self.look_update())
 
     # --- Mises à jour ---
+    def _show_news(self):
+        """Une seule fois par version, et jamais par-dessus une vidéo ou une autre fenêtre."""
+        seen = self.store.settings["seen"]
+        if seen == VERSION:
+            return
+        if self.store.sources and (self.playing or self.multi.on or QApplication.activeModalWidget() or not self.isVisible()):
+            QTimer.singleShot(3000, self, self._show_news)
+            return
+        self.store.settings["seen"] = VERSION
+        self.save()
+        if self.store.sources and (found := since(seen)):        # à la première installation, rien n'est nouveau
+            News(self, found).open()
+
     fresh = None             # version trouvée, pas encore proposée
 
     def look_update(self, say=None):
@@ -662,6 +703,7 @@ class Window(QMainWindow):
         self.categories.currentItemChanged.connect(self._category_changed)
         self.categories.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.categories.customContextMenuRequested.connect(self._category_menu)
+        self.category_mover = Mover(self.categories, self._own_category, self._move_category)
         side.addWidget(self.categories, 1)
         self.info = QLabel(objectName="soft", wordWrap=True)
         side.addWidget(self.info)
@@ -686,6 +728,7 @@ class Window(QMainWindow):
         self.list = QListView(uniformItemSizes=True, mouseTracking=True)
         self.list.setModel(self.model)
         self.list.setItemDelegate(ChannelDelegate(self))
+        self.channel_mover = Mover(self.list, lambda row: bool(self._sortable()), self._move_channel)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.list.doubleClicked.connect(lambda i: self.open_channel(i.data(Qt.ItemDataRole.UserRole)))
         self.list.clicked.connect(self._clicked)
@@ -774,19 +817,18 @@ class Window(QMainWindow):
         column = QVBoxLayout(self.bar)
         column.setContentsMargins(18, 9, 18, 13)
         column.setSpacing(2)
-        self.timeline = QWidget()
+        self.timeline = Timeline(self._arrows)
         line = QHBoxLayout(self.timeline)
         line.setContentsMargins(4, 4, 4, 0)
         self.time_now, self.time_end = QLabel(objectName="soft"), QLabel(objectName="soft")
-        self.seek = QSlider(Qt.Orientation.Horizontal, accessibleName=tr("Position dans la vidéo"))
+        self.seek = ClickSlider(Qt.Orientation.Horizontal, accessibleName=tr("Position dans la vidéo"))
         self.seek.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.seek.sliderMoved.connect(lambda v: self.time_now.setText(self._length(v)))
         self.seek.sliderReleased.connect(lambda: self._seek(self.seek.value()))
-        self.seek.actionTriggered.connect(self._seek_action)
         live = self.live_button = QPushButton(tr("Revenir au direct"))
         live.clicked.connect(self._leave_video)
-        line.addWidget(self._button("back", tr("Reculer (Ctrl+Gauche)"), lambda: self._jump(-1)))
-        line.addWidget(self._button("ahead", tr("Avancer (Ctrl+Droite)"), lambda: self._jump(1)))
+        line.addWidget(self._button("back", tr("Reculer (←)"), lambda: self._tap(-1)))
+        line.addWidget(self._button("ahead", tr("Avancer (→)"), lambda: self._tap(1)))
         for widget in (self.time_now, self.seek, self.time_end, live):
             line.addWidget(widget, 1 if widget is self.seek else 0)
         self.timeline.hide()
@@ -808,7 +850,7 @@ class Window(QMainWindow):
         self.star_button = self._button("star", tr("Ajouter aux favoris (F2)"), self._star_playing)
         self.tracks_button = self._button("tracks", tr("Audio et sous-titres"), self._tracks_menu)
         self.mute_button = self._button("sound", tr("Couper le son (M)"), self.toggle_mute)
-        self.volume = QSlider(Qt.Orientation.Horizontal, maximum=max(100, self.store.settings["volume_max"]),
+        self.volume = ClickSlider(Qt.Orientation.Horizontal, maximum=max(100, self.store.settings["volume_max"]),
                               value=self.store.volume)
         self.volume.setFixedWidth(72)
         self.volume.setAccessibleName(tr("Volume"))
@@ -847,7 +889,7 @@ class Window(QMainWindow):
         row.addWidget(self.record_button)
         self.multi_button = self._button("multi", tr("Multi-écran (X)"), self.toggle_multi)
         row.addWidget(self.multi_button)
-        self.voice_button = QPushButton(tr("Voix claires"), checkable=True, checked=bool(self.store.settings["voices"]),
+        self.voice_button = QPushButton(self._voices_name(self.store.settings["voices"]), checkable=True, checked=bool(self.store.settings["voices"]),
                                         toolTip=tr("Monte les voix et baisse la musique (V)"))
         self.voice_button.setStyleSheet("padding: 8px 9px;")
         self.voice_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -874,6 +916,13 @@ class Window(QMainWindow):
             if not while_typing:
                 self.letter_shortcuts.append(shortcut)
         self.letter_shortcuts: list[QShortcut] = []
+        self.arrow_shortcuts: list[QShortcut] = []
+        for key, way in ((Qt.Key.Key_Left, -1), (Qt.Key.Key_Right, 1)):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(lambda w=way: self._tap(w))
+            self.arrow_shortcuts.append(shortcut)
+        self._arrows()
         on("Space", self._play_pause)
         on("F", self.toggle_fullscreen)
         on("M", self.toggle_mute)
@@ -906,6 +955,7 @@ class Window(QMainWindow):
     def _typing(self, _old, new):
         for shortcut in self.letter_shortcuts:
             shortcut.setEnabled(not isinstance(new, QLineEdit))
+        self._arrows(new)
 
     def _first_messages(self):
         if self.store.warning:
@@ -1493,6 +1543,7 @@ class Window(QMainWindow):
 
         def done(found, _error):
             if found and self._same_sheet(title, source_id):
+                self.vod.sheet.every = [t for t in found if self.allowed(t.kind, t.group)]
                 self.vod.sheet.show_versions([t for t in found if self.allowed(t.kind, t.group)][:12])
         self._run(f"versions {title.id} {time.monotonic()}", work, done)
 
@@ -1531,6 +1582,25 @@ class Window(QMainWindow):
         self._run(f"format {url}", work, done)
 
     _probe_turn = 0
+
+    def line_busy(self, source_id):
+        """Toutes les connexions de l'abonnement servent-elles déjà ?"""
+        busy = len(self.transfers.recording_now(source_id)) + sum(
+            i.state == ACTIVE and not i.recording and i.source_id == source_id for i in self.transfers.items) + bool(self.playing)
+        return busy >= self.transfers.limit(source_id)
+
+    def play_tracks(self, one, kind, code, name, at):
+        """Lance cette version avec la piste choisie ; sans piste, cherche ses sous-titres en ligne."""
+        key = f"{self.loaded_source}:ep:{one.episode.id}" if one.episode else self.vod.key(one.title)
+        self.wanted[key] = (kind, wide(code)) if code else ("", "")
+        if one.episode:
+            self.wanted[one.title.id] = self.wanted[key]
+        self.play_film(one.title, one.episode, one.episodes, name, at=self.store.resume_at(key) or at or 0)
+        film = self.film
+        if not kind and film and film.key == key:
+            QTimer.singleShot(2500, self, lambda: self.film is film and self._search_subtitles())
+
+    wanted: dict[str, tuple] = {}
 
     def _stop_probe(self):
         """La lecture passe avant : la connexion lui est rendue tout de suite."""
@@ -1609,6 +1679,9 @@ class Window(QMainWindow):
         self.next_button.setVisible(bool(self.film.following()))
         self._layout()
         self.clock.start()
+        self.player.wanted = self.wanted.get(key) or self.wanted.get(self.film.title.id if self.film.episode else "", ("", ""))      # et pour l'épisode suivant
+        if self.player.wanted[0] == "texts":
+            self.player.wanted_text = text_place(self.store.tracks.get(key), self.player.wanted[1])
         self.player.play(self.playing[1], film=True, start=start)
         self._update_star()
         self._now_line()
@@ -2106,6 +2179,11 @@ class Window(QMainWindow):
         if order == "source" and (chosen := self.store.order("tv")):
             ranks = {name: i for i, name in enumerate(arrange(dict.fromkeys(c.group for c in self.channels), chosen))}
             self.channels.sort(key=lambda c: ranks[c.group])
+        if order == "source" and any(k.startswith(f"{self.loaded_source}:c:") and not k.endswith(":*favoris") for k in self.store.orders):
+            groups = {}
+            for channel in self.channels:
+                groups.setdefault(channel.group, []).append(channel)
+            self.channels = [c for group, rows in groups.items() for c in self._in_order(rows, group)]
         if order == "nom":
             self.channels.sort(key=lambda c: fold(c.name))
         elif order == "numero":
@@ -2313,6 +2391,54 @@ class Window(QMainWindow):
             menu.addAction(tr("Ne plus verrouiller") if locked else tr("Verrouiller par le code"),
                            lambda: self._lock(key, not locked))
         menu.exec(self.categories.viewport().mapToGlobal(place))
+
+    # --- Ranger à la souris ---
+    def _own_category(self, row):
+        """Seules les catégories de la source se déplacent, pas « Favoris » ni « À découvrir »."""
+        item = self.categories.item(row)
+        group = item and item.data(Qt.ItemDataRole.UserRole)
+        return bool(group) and self.mode in ("tv", "film", "serie") and not group.startswith("\0") and not self.store.profile.child
+
+    def _move_category(self, row, to):
+        shown = [self.categories.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.categories.count())]
+        group, after = shown[row], next((g for i, g in enumerate(shown) if i >= to and self._own_category(i)), None)
+        kind = self.mode
+        rows = dict.fromkeys(c.group for c in self.all_channels) if kind == "tv" else dict.fromkeys(t.group for t in self.titles if t.kind == kind)
+        names = [n for n in arrange(rows, self.store.order(kind)) if n != group]        # avec celles que ce profil ne voit pas
+        names.insert(names.index(after) if after in names else len(names), group)
+        self.store.set_order(kind, names)
+        self.save_library()
+        place = self.categories.verticalScrollBar().value()
+        self._refilter()
+        self.categories.verticalScrollBar().setValue(place)
+
+    def _sortable(self):
+        """La catégorie dont les chaînes peuvent être rangées ici, ou rien."""
+        if self.search.text().strip() or self.store.profile.child:
+            return ""
+        if self.view == self.FAVORITES:
+            return "*favoris"
+        return "" if self.view.startswith("\0") or self.store.settings["channel_order"] != "source" else self.view
+
+    def _move_channel(self, row, to):
+        group, rows = self._sortable(), list(self.model.rows)
+        if not group or row >= len(rows):
+            return
+        rows.insert(to - (to > row), rows.pop(row))
+        self.store.set_order(f"c:{group}", [c.id for c in rows])
+        self.save_library()
+        place = self.list.verticalScrollBar().value()
+        self._filter_channels()
+        self.refresh_list()
+        self.list.verticalScrollBar().setValue(place)
+
+    def _in_order(self, rows, group):
+        """Les chaînes de cette catégorie, dans l'ordre choisi. Une qualité suffit à reconnaître sa ligne."""
+        order = self.store.lines(group)
+        if not order:
+            return rows
+        known = set(order)
+        return arrange(rows, order, lambda c: c.id if c.id in known else next((v.id for v in self.family(c) if v.id in known), c.id))
 
     def _put_first(self, group):
         kind = self.mode
@@ -2870,10 +2996,43 @@ class Window(QMainWindow):
             latest = time.time() - programme.start - 30      # une émission en cours n'a pas de suite
             self.play_replay(self.playing[0], channel, programme, min(place, max(0, latest)))
 
-    def _seek_action(self, action):
-        # Clic dans la barre, hors du curseur.
-        if not self.seek.isSliderDown() and action in (3, 4):
-            QTimer.singleShot(0, lambda v=self.seek.sliderPosition(): self._seek(v))
+    # --- Flèches : un appui, deux appuis ---
+    taps = (0, 0, 0.0, 0.0)         # sens, nombre d'appuis, place de départ, heure du dernier
+
+    def _tap(self, way):
+        """Un appui : 10 s. Deux : 30 s en tout. Chaque appui de plus en ajoute 30."""
+        base = self.film.place if self.film else None
+        if base is None and (span := self._live()):
+            base = min(self.player.live_place(), span[1]) - span[0]
+            if way > 0 and span[1] - span[0] - base <= self._live_margin():
+                return                       # déjà au direct
+        elif base is None and self.show_replay:
+            base = self.seek.value() if self.last_state == "ouverture" else self._replay_place()
+        if base is None:
+            return
+        side, count, start, at = self.taps
+        now = time.monotonic()
+        count, start = (count + 1, start) if side == way and now - at < .6 else (1, base)
+        self.taps = way, count, start, now
+        settings = self.store.settings
+        step = settings["tap"] if count == 1 else max(settings["tap"], settings["taps"]) * (count - 1)
+        self.tap_place = max(0, start + way * step)
+        self.number_bubble.number.setText(("+ " if way > 0 else "− ") + (f"{step} s" if step < 60 else f"{step // 60} min {step % 60 or ''}".strip()))
+        self.number_bubble.name.setText(self._length(self.tap_place))
+        self.number_bubble.settle(self.stage, .9)
+        self.tap_timer.start(200 if self.film else 650)      # la vidéo ne bouge qu'à la fin
+
+    tap_place = 0.0
+
+    def _land(self):
+        self._seek(self.tap_place)
+
+    def _arrows(self, focus=None):
+        """← et → servent à la vidéo seulement quand elle a une barre de lecture, et que rien d'autre ne les attend."""
+        focus = focus or QApplication.focusWidget()
+        busy = isinstance(focus, (QLineEdit, QSlider)) or self.guide_panel.isAncestorOf(focus) if focus else False
+        for shortcut in self.arrow_shortcuts:
+            shortcut.setEnabled(self.timeline.isVisibleTo(self) and not busy)
 
     def _jump(self, way, name="jump"):
         if self.film:
@@ -3090,10 +3249,14 @@ class Window(QMainWindow):
             known = self._known()
             keys = self.store.favorites if self.view == self.FAVORITES else self.store.recents
             rows = list({id(known[k]): known[k] for k in keys if k in known}.values())
+            if self.view == self.FAVORITES:
+                rows = self._in_order(rows, "*favoris")
         elif self.view == self.ALL:
             rows = self.channels
         else:
             rows = [c for c in self.channels if self.view in self.groups_of(c)]
+            if self.store.settings["channel_order"] == "source":
+                rows = self._in_order(rows, self.view)
         words = fold(self.search.text()).split()
         if words:
             rows = [c for c in rows if all(w in self.search_keys[c.id] for w in words)]
@@ -3271,11 +3434,16 @@ class Window(QMainWindow):
         elif self.mode == "tv" and self._selected():
             self.open_channel(self._selected())
 
+    @staticmethod
+    def _voices_name(level):
+        return tr("Voix claires") + ("" if not level else colon() + (tr("Normal") if level == 1 else tr("Fort")))
+
     def set_voices(self, level):
         """La vidéo reprend au même endroit, après une courte coupure."""
         self.store.settings["voices"] = level
         self.save()
         self.voice_button.setChecked(bool(level))
+        self.voice_button.setText(self._voices_name(level))
         if level == self.player.voices:
             return
         self.player.set_voices(level)

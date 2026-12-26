@@ -1,4 +1,4 @@
-# EclaTV 1.0 (anciennement Mirador)
+# EclaTV 1.0.1 (anciennement Mirador)
 
 Lecteur de chaînes, films et séries pour Windows. EclaTV ne fournit aucune chaîne : ajoute tes propres sources.
 
@@ -10,6 +10,17 @@ Pour avoir une icône EclaTV sur ton Bureau, lance ensuite **Mettre sur le Burea
 
 Il faut Python 3.10 ou plus récent et VLC, tous deux en 64 bits.
 Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte affiché.
+
+## Nouveautés de la 1.0.1
+
+- **Audio et sous-titres** : sur la fiche d'un film ou d'un épisode, EclaTV cherche les langues cachées dans toutes les versions et lance la bonne (télé et PC)
+- **Avance rapide** : un appui sur ← ou → = 10 secondes, deux appuis = 30 secondes, à changer dans les Réglages (télé et PC)
+- **Barre de lecture** : un clic n'importe où y va tout droit, pareil pour le volume (PC)
+- **Ranger à la souris** : garde le clic appuyé sur une chaîne ou une catégorie et pose-la où tu veux (PC). L'ordre arrive aussi sur la télé si les deux sont reliés
+- **Ordre des pays** : un 1er pays, puis un 2e, un 3e… (télé et PC)
+- **Combats en PPV** : l'onglet Sport les reconnaît dans le nom des chaînes, comme « UFC Fight Night », et réunit les chaînes PPV (télé et PC)
+- **Voix claires** : le bouton change de couleur et affiche le niveau (PC)
+- **Nouveautés** : une fenêtre les montre une fois après chaque mise à jour (télé et PC)
 
 ## Nouveautés de la 1.0
 
@@ -113,6 +124,7 @@ Le numéro repart à 1.0 : c'est bien une version plus récente que la 1.8.
 | I | Infos du flux |
 | C | Voyant de connexion |
 | Ctrl+Maj+Gauche, Ctrl+Maj+Droite | Saut long |
+| Gauche, Droite | Un appui : 10 s. Deux appuis : 30 s |
 | Ctrl+Gauche, Ctrl+Droite | Reculer ou avancer dans un film ou un replay |
 
 ## Langue / Language / Dil

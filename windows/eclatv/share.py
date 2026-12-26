@@ -29,6 +29,7 @@ from eclatv.models import Source
 PORT, TURNS = 47813, 200_000
 MARK = b"ECLATV1\n"
 MOST = 64 * 1024 * 1024
+LINES = "c:"           # l'ordre des chaînes d'une catégorie : « c:FR | Sport », ou « c:*favoris »
 PAGES = ("tv", "film", "serie", "r:accueil", "r:film", "r:serie")
 
 
@@ -228,11 +229,12 @@ class Share:
                 hidden.add("r|" + rest.replace(":", "|", 1))
         compare(state["m"], hidden, here["m"], now)
         here["m"] = sorted(hidden)
-        for page in PAGES:
+        lines = {k[len(start):] for k in shelf["orders"] if k.startswith(start + LINES)} | {k for k in here["o"] if k.startswith(LINES)}
+        for page in (*PAGES, *sorted(lines)):
             order = list(shelf["orders"].get(start + page) or [])
             if order != (here["o"].get(page) or []):
                 here["o"][page], here["q"][page] = order, now
-                state["o"][page] = [now, order]
+                state["o"][page] = [now, [x for x in map(names.out, order) if x] if page.startswith(LINES) else order]
 
     @staticmethod
     def _place(names, common):
@@ -304,8 +306,10 @@ class Share:
                 profile.hidden.append(key) if on else profile.hidden.remove(key)
                 looks += 1
         for page, (stamp, order, *_) in state["o"].items():
-            if page in PAGES and stamp > here["q"].get(page, 0):
+            if (page in PAGES or page.startswith(LINES)) and stamp > here["q"].get(page, 0):
                 order = [str(x) for x in order]
+                if page.startswith(LINES):
+                    order = [x for x in map(names.back, order) if x]
                 shelf["orders"].pop(start + page, None)
                 if order:
                     shelf["orders"][start + page] = order

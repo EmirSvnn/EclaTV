@@ -514,6 +514,9 @@ class Sheet(QScrollArea):
         self.versions.viewport().setAutoFillBackground(False)
         self.versions.hide()
         self.same: list[Title] = []
+        self.every: list[Title] = []             # toutes les versions, même celles qui ne tiennent pas à l'écran
+        self.hidden_tracks = QPushButton(tr("Chercher audio et sous-titres"), toolTip=tr("Regarde les langues cachées dans toutes les versions de ce titre"))
+        self.hidden_tracks.clicked.connect(lambda: self._tracks())
         self.format = None
         self.help = QLabel(objectName="soft", wordWrap=True, textFormat=PLAIN)
         self.keys = QPushButton(tr("Ajouter mes clés"))
@@ -526,6 +529,7 @@ class Sheet(QScrollArea):
         side.addWidget(self.languages)
         side.addLayout(buttons)
         side.addWidget(self.versions)
+        side.addWidget(self.hidden_tracks, 0, Qt.AlignmentFlag.AlignLeft)
         side.addWidget(self.plot)
         side.addWidget(self.people)
         side.addWidget(self.help)
@@ -580,6 +584,7 @@ class Sheet(QScrollArea):
     def open(self, title: Title):
         self.title, self.details, self.info, self.seasons = title, None, None, {}
         self.show_format(None)
+        self.every = []
         self.show_versions([])
         self.show_close([])
         self.films = ()
@@ -755,6 +760,7 @@ class Sheet(QScrollArea):
             self.play.setText((tr("{0} S{1}:É{2}").format(tr('Reprendre') if at else tr('Lecture'), episode.season, episode.number))
                               if episode else tr("Chargement…") if d is None else tr("Aucun épisode"))
             self.restart.setVisible(bool(at))
+        self.hidden_tracks.setEnabled(film or bool(self.episodes))
         self.load.setVisible(film)
         self.refresh_downloads()
         self.season_row.setVisible(not film and bool(self.episodes))
@@ -880,6 +886,7 @@ class Sheet(QScrollArea):
             if not self.page.window.transfers.find(self.episode_key(episode)):
                 menu.addAction(tr("Télécharger"), lambda: self.page.window.download_title(
                     self.title, episode, self.name.text()))
+            menu.addAction(tr("Chercher audio et sous-titres"), lambda: self._tracks(episode))
             menu.addAction(tr("Ouvrir dans un autre lecteur"), lambda: self.page.window.open_outside(
                 episode.url, episode.name))
             menu.addAction(tr("Marquer comme non vu") if seen else tr("Marquer comme vu"),
@@ -887,6 +894,12 @@ class Sheet(QScrollArea):
             menu.exec(self.list.viewport().mapToGlobal(place))
 
     # --- Actions ---
+    def _tracks(self, episode=None):
+        from eclatv.tracks_view import TracksDialog
+        episode = episode or (self.next_up() if self.title.kind == "serie" else None)
+        if self.title.kind == "film" or episode:
+            TracksDialog(self.page.window, self.title, episode, self.episodes, self.name.text(), self.every).exec()
+
     def _play(self, restart):
         if self.title.kind == "film":
             self.page.window.play_film(self.title, None, [], self.name.text(), restart)

@@ -47,6 +47,8 @@ class Player(QObject):
         self.film = False
         self.start = 0.0         # film : seconde où commencer
         self.audio_language = self.subtitle_language = ""
+        self.wanted = ("", "")              # piste demandée pour ce film : (« sounds » ou « texts », langues)
+        self.wanted_text = (-1, ())         # place de ces sous-titres dans le fichier, et noms possibles
         self.shifts = {"audio": 0, "sous-titres": 0}     # décalages, en millisecondes
         self.rate = 1.0
         self.caching = 1500      # réglables pendant l'utilisation
@@ -386,9 +388,14 @@ class Player(QObject):
             options.append(":avcodec-hw=none")
         if self.film and self.start > 0:
             options.append(f":start-time={self.start:.0f}")
-        if self.audio_language:
+        kind, languages = self.wanted if self.film else ("", "")
+        if kind == "sounds":
+            options.append(f":audio-language={languages}")
+        elif self.audio_language:
             options.append(f":audio-language={self.audio_language}")
-        if self.subtitle_language:
+        if kind == "texts":
+            options.append(f":sub-language={languages}")
+        elif self.subtitle_language:
             options.append(f":sub-language={self.subtitle_language}")
         if channel.user_agent:
             options.append(f":http-user-agent={channel.user_agent}")
@@ -419,6 +426,9 @@ class Player(QObject):
             if self.silent:          # la piste son n'est parfois connue qu'un peu plus tard
                 for delay in (0, 300, 1000, 2500):
                     QTimer.singleShot(delay, lambda t=turn: self._hush(t))
+            if self.film and self.wanted[0] == "texts" and self._picked != turn:      # VLC n'allume pas les sous-titres de lui-même
+                for delay in (100, 600, 1500, 3500, 7000):
+                    QTimer.singleShot(delay, lambda t=turn: self._jobs.submit(self._pick_text, t) if self.available else None)
             self.state.emit("lecture")
         elif name == "pause":
             self.state.emit("pause")
@@ -427,6 +437,19 @@ class Player(QObject):
             self.state.emit("fini")
         else:
             self._failed()
+
+    _picked = -1
+
+    def _pick_text(self, turn: int) -> None:
+        """Allume les sous-titres demandés, une seule fois : ensuite, le menu du lecteur a le dernier mot."""
+        if turn != self._turn or self._picked == turn:
+            return
+        found = [(i, (n or b"").decode("utf-8", "replace").lower()) for i, n in self._media.video_get_spu_description() or [] if i != -1]
+        place, names = self.wanted_text
+        # La place lue dans le fichier est sûre ; pour un épisode pas encore lu, il reste le nom que VLC donne à la piste.
+        track = found[place][0] if 0 <= place < len(found) else next((i for i, n in found if any(f"[{name}" in n for name in names)), None)
+        if track is not None and self._media.video_set_spu(track) == 0:
+            self._picked = turn
 
     def _stable(self, turn: int) -> None:
         if turn == self._turn and not self._again.isActive() and not self._watchdog.isActive():

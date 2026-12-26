@@ -31,8 +31,10 @@ def initials(name: str) -> str:
 
 
 def moment(event) -> str:
+    if event.general:
+        return tr("Leur nom ne dit pas ce qui passe")
     if not event.start:
-        return tr("Horaire non donné")
+        return tr("Annoncé : {0}").format(event.said) if event.said else tr("Horaire non donné")
     return f"{day_name(datetime.fromtimestamp(event.start))}, {clock(event.start)}"
 
 
@@ -374,7 +376,7 @@ class SportPage(QWidget):
         """À venir ou en cours. Les chaînes sans horaire viennent à la fin."""
         now = time.time()
         return sorted((e for e in self.events if (not e.start or e.stop > now) and (self.again.isChecked() or not e.again)),
-                      key=lambda e: (not e.start, not e.live(now), not self.mine(e) if e.live(now) else False, e.start,
+                      key=lambda e: (e.general, not e.start, not e.said, e.day, not e.live(now), not self.mine(e) if e.live(now) else False, e.start,
                                      not self.mine(e), -len(e.shows)))
 
     def mine(self, event):
@@ -390,11 +392,16 @@ class SportPage(QWidget):
             return self.mine(event)
         if view == self.LIVE:
             return event.live(now)
+        if event.general:
+            return False
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         # Un combat à 4 h du matin appartient à la soirée de la veille.
         second, third = (int((midnight + timedelta(days=n)).timestamp()) + 5 * 3600 for n in (1, 2))
+        if not event.start and event.day:                 # le nom donne le jour, pas une heure sûre
+            days = round((event.day - midnight.timestamp()) / DAY)
+            return days == {self.TODAY: 0, self.TOMORROW: 1}[view] if view != self.SOON else days in (0, 1)
         if view == self.SOON:
-            return bool(event.start) and event.start < now + DAY
+            return event.start < now + DAY if event.start else event.sport == "combat"      # une chaîne prend souvent ce nom peu avant
         return 0 < event.start < second if view == self.TODAY else second <= event.start < third
 
     def entries(self):

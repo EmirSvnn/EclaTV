@@ -95,7 +95,8 @@ QPushButton:hover, QToolButton:hover {{ background: rgba(255,255,255,36); }}
 QPushButton:pressed, QToolButton:pressed {{ background: rgba(255,255,255,14); }}
 QPushButton:focus, QToolButton:focus {{ border-color: {MINT}; }}
 QPushButton:disabled {{ color: {SOFT}; background: rgba(255,255,255,8); }}
-QPushButton:checked {{ color: {MINT}; background: rgba(255,255,255,26); }}
+QPushButton:checked {{ color: {ON}; background: {MINT}; }}
+QPushButton:checked:hover {{ background: {TEXT}; }}
 QPushButton#main {{ background: {MINT}; color: {ON}; padding: 11px 22px; }}
 QPushButton#main:hover {{ background: {TEXT}; }}
 QPushButton#main:focus {{ border-color: {TEXT}; }}

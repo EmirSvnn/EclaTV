@@ -431,7 +431,7 @@ def test_every_setting_is_offered_and_used():
                    if f.name not in ("settings.py", "store.py")) + (folder / "store.py").read_text(
                        encoding="utf-8").split("class Store", 1)[1]
     for name in DEFAULTS:
-        assert f'"{name}"' in page or name in ("tmdb_key", "omdb_key", "football_key", "video_folder", "competition", "skipped"), name
+        assert f'"{name}"' in page or name in ("tmdb_key", "omdb_key", "football_key", "video_folder", "competition", "skipped", "seen"), name
         assert f'"{name}"' in rest or f"'{name}'" in rest, name
 
 

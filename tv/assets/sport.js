@@ -110,7 +110,67 @@ const Sport = (() => {
     });
     return ev.sort((a, b) => a.de - b.de);
   }
+  /* --- Chaînes ouvertes pour une soirée : « PPV 4 | UFC 312 », « doumbe vs jake paul ». Même méthode que sport.py. --- */
+  const PPV = new RegExp(MOTS.PPV), SPECIAL = new RegExp(MOTS.SPECIAL), VIDE = new RegExp(MOTS.VIDE), SOIREE = new RegExp(MOTS.SOIREE), SPORTIVE = new RegExp(MOTS.CHAINE), GENERAL = new Set(MOTS.GENERAL), NATIONS = new Set(MOTS.NATIONS), CLUBS = new Set(MOTS.CLUBS);
+  const QUALITE1 = /\b(?:4k|8k|uhd|fhd|hd|sd|hevc|raw|vip|h\.?26[45]|\d{2} ?fps|1080[pi]?|720p|3840p|2160p)\b/gi, PAYS1 = /^\W*[A-Z]{2,3}\s*[|:\-–]\s*/, COMPTEUR = /\b(?:ppv|pay[- ]?per[- ]?view|(?:live |special )?events?|channel|ch)\b\s*#?\d*\b/gi;
+  const H1 = new RegExp("(?<![\\w:/.-])(\\d{1,2})(?:\\s?[:h]\\s?(\\d{2})(?::\\d{2})?)?\\s?(am|pm)?(?:\\s?\\(?(" + Object.keys(MOTS.FUSEAUX).join("|") + ")\\b\\)?)?(?![\\w:/.])", "g");
+  const MOIS1 = "jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec", NOMME = new RegExp("(?<!\\w)(?:(\\d{1,2})(?:st|nd|rd|th|er)? (" + MOIS1 + ")[a-z]*|(" + MOIS1 + ")[a-z]* (\\d{1,2})(?:st|nd|rd|th)?)(?!\\w)");
+  const date1 = (a, m, j) => { const d = new Date(a, m - 1, j); return d.getMonth() === m - 1 && d.getDate() === j ? d : null; };
+  /* L'instant où il est telle heure dans tel pays. */
+  function instant(z, a, m, j, h, mn) {
+    const u = Date.UTC(a, m - 1, j, h, mn), vu = t => { const p = {}; new Intl.DateTimeFormat("en-GB", {timeZone: z, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hour12: false}).formatToParts(new Date(t)).forEach(x => { p[x.type] = +x.value; }); return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute); };
+    return (u - (vu(u) - u)) / 1000;
+  }
+  function quand1(texte, n) {
+    texte = texte.trim().replace(/\s*\(?\b(?:stop|end|fin)\s?[:=].*$/i, "");
+    const p = plie(texte + "~").slice(0, -1); if (p.length !== texte.length) texte = p;
+    const auj = new Date(n * 1000); auj.setHours(0, 0, 0, 0); let jour = null, m, iso = false; const pris = [];
+    if ((m = p.match(/(\d{4})-(\d{2})-(\d{2})/))) { jour = date1(+m[1], +m[2], +m[3]); iso = true; }
+    else if ((m = p.match(NOMME))) jour = date1(auj.getFullYear(), MOTS.MOIS[m[2] || m[3]], +(m[1] || m[4]));
+    else if ((m = p.match(/(?<![\w:/.-])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?(?![\w/.-])/))) { const l = []; [0, -1, 1].forEach(k => [[+m[2], +m[1]], [+m[1], +m[2]]].forEach(x => { const d = date1(auj.getFullYear() + k, x[0], x[1]); if (d) l.push(d); })); jour = l.sort((a, b) => Math.abs(a - auj) - Math.abs(b - auj))[0] || null; }
+    if (jour && !iso && auj - jour > 200 * 864e5) jour = date1(jour.getFullYear() + 1, jour.getMonth() + 1, jour.getDate());
+    if (jour) { const k = Math.round((jour - auj) / 864e5); if (k < -4 || k > 60) jour = null; }
+    if (jour) pris.push([m.index, m.index + m[0].length]);
+    let de = 0, h = "", x; H1.lastIndex = 0;
+    while ((x = H1.exec(p))) {
+      const a = x.index, b = a + x[0].length; if (!x[2] && !x[3] || pris.some(q => q[0] < b && a < q[1])) continue;
+      let k = +x[1]; const mn = +(x[2] || 0); if (x[3]) k = k % 12 + (x[3] === "pm" ? 12 : 0); if (k > 23 || mn > 59) continue;
+      pris.push([a, b]); h = ("0" + k).slice(-2) + ":" + ("0" + mn).slice(-2);
+      if (x[4]) { try { const z = MOTS.FUSEAUX[x[4]], d = jour ? [jour.getFullYear(), jour.getMonth() + 1, jour.getDate()] : new Intl.DateTimeFormat("en-CA", {timeZone: z, year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date(n * 1000)).split("-").map(Number); de = instant(z, d[0], d[1], d[2], k, mn); } catch (e) { de = 0; } }
+      break;
+    }
+    pris.sort((a, b) => b[0] - a[0]).forEach(q => { texte = texte.slice(0, q[0]) + " " + texte.slice(q[1]); });
+    return {de, jour: jour ? jour / 1000 : 0, dit: de ? "" : [jour ? ("0" + jour.getDate()).slice(-2) + "/" + ("0" + (jour.getMonth() + 1)).slice(-2) : "", h].filter(Boolean).join(" "), nu: texte.replace(/\bstart\s?[:=]/gi, " ")};
+  }
+  function ligue(cotes) {
+    const f = cotes.map(c => plie(c).split(/\s+/).pop()); if (f.length !== 2) return "";
+    const g = Object.keys(MOTS.LIGUES).find(k => f.every(x => MOTS.LIGUES[k].indexOf(x) >= 0)); if (g) return g;
+    const n = cotes.map(c => Array.from(jetons(c)).filter(m => !VARIANTE.has(m)).sort().join(" "));
+    return n.some(x => CLUBS.has(x)) || n.every(x => NATIONS.has(x)) ? "foot" : "";
+  }
+  const propre = c => c === c.toLowerCase() || c === c.toUpperCase() && c.length > 4 ? c.toLowerCase().replace(/(^|[\s'-])(\S)/g, (_, a, b) => a + b.toUpperCase()) : c;
+  const chiffres1 = s => (s.match(NUIT) || [""])[0];
+  function dedies(ev, chaines, nomGroupe) {
+    const n = Date.now() / 1000, plus = [], tas = {genre: "rencontre", sport: "combat", nom: T("Chaînes PPV"), cotes: [], paire: [], mots: new Set(), nuit: "", competition: "", de: 0, a: 0, emissions: [], chaines: [], general: true, dit: "", jour: 0};
+    const ajoute = (x, c) => { if (!x.chaines.some(o => o.c === c)) x.chaines.push({c, e: null, direct: false}); };
+    chaines.forEach(c => {
+      const nom = lisible(c.nom), simple = plie(nom), groupe = plie(lisible(nomGroupe(c) || "")), dit = sorte(simple), range = sorte(groupe), paye = PPV.test(simple) || PPV.test(groupe), special = paye || SPECIAL.test(simple) || SPECIAL.test(groupe), fort = FORT.test(nom);
+      if (!dit && !range && !special && !(fort && SPORTIVE.test(groupe))) return;
+      const q = quand1(nom, n); if (q.jour && q.jour < n - 172800 || q.de && q.de < n - 28800) return;
+      const nu = q.nu.replace(PAYS1, "").replace(QUALITE1, " ").replace(COMPTEUR, " : ").replace(/\s+/g, " ").replace(/^[ :|\-–•]+|[ :|\-–•]+$/g, "");
+      const cotes = fort || (dit || range) && FAIBLE.test(nu) ? contre(nu).map(propre) : [], nuit = chiffres1(simple), s = dit || ligue(cotes) || range || (paye ? "combat" : cotes.length ? "autre" : ""); let titre = "";
+      if (!cotes.length && nuit) titre = nuit.toUpperCase();
+      else if (!cotes.length && special && s === "combat" && !VIDE.test(simple)) { const m = (plie(nu).match(/\w+/g) || []).filter(w => !GENERAL.has(w) && !/^\d+$/.test(w)); if (m.length && dit === "combat" || SOIREE.test(simple)) titre = nu.replace(/\s*[:|•]\s*/g, " : ").slice(0, 70).replace(/^[ :]+|[ :]+$/g, ""); }
+      if (!cotes.length && !titre) { if (paye && s === "combat") ajoute(tas, c); return; }
+      const paire = cotes.map(jetons), m = mots(nuit || nu), pareil = x => paire.length ? memes(paire, x.paire) : !x.paire.length && dans(m, x.mots) || nuit && (x.nuit === nuit || plie(x.competition).indexOf(nuit) >= 0);
+      const x = ev.filter(y => y.a > n && y.de < n + 172800 && pareil(y)).sort((a, b) => a.encore - b.encore || a.de - b.de)[0] || plus.find(y => paire.length ? memes(paire, y.paire) : !y.paire.length && pareils(m, y.mots) || nuit && plie(y.competition).indexOf(nuit) >= 0);
+      if (x) { if (x.sport === "autre") x.sport = s; if (!x.de && (q.de || q.dit && !x.dit)) Object.assign(x, {de: q.de, a: q.de ? q.de + 21600 : 0, jour: q.jour, dit: q.dit}); return ajoute(x, c); }
+      const y = {genre: "rencontre", sport: s, nom: cotes.length ? cotes.join(" – ") : titre, cotes, paire, mots: m, nuit, competition: cotes.length ? competition(nu, cotes) : "", de: q.de, a: q.de ? q.de + 21600 : 0, jour: q.jour, dit: q.dit, emissions: [], chaines: [], encore: false};
+      ajoute(y, c); plus.push(y);
+    });
+    return ev.concat(plus, tas.chaines.length ? [tas] : []);
+  }
   const estMatch = (x, m) => x.sport === "foot" && x.cotes.length === 2 && Math.abs(x.de - m.debut) < (m.simple ? 345600 : 10800) && [m.a.nom, m.a.entier || m.a.nom].some(a => [m.b.nom, m.b.entier || m.b.nom].some(b => memes(x.paire, [jetons(a), jetons(b)])));
   const suivie = (equipes, noms) => equipes.some(e => noms.some(n => n && pareils(jetons(n), jetons(e))));
-  return {trouve, estMatch, suivie, contre, sorte, jetons, memes, TOUT, nom: k => { const s = MOTS.SPORTS.find(x => x[0] === k); return s ? T(s[1]) : ""; }};
+  return {trouve, dedies, estMatch, suivie, contre, sorte, jetons, memes, TOUT, nom: k => { const s = MOTS.SPORTS.find(x => x[0] === k); return s ? T(s[1]) : ""; }};
 })();

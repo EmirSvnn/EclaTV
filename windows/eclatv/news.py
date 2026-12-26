@@ -1,0 +1,81 @@
+"""« Nouveautés » : montrées une seule fois, après chaque mise à jour."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+
+from eclatv import APP_NAME, VERSION
+from eclatv.i18n import tr
+from eclatv.update import numbers
+
+# La plus récente en premier. Une version se rajoute en haut, avec ses phrases dans « langues ».
+def news() -> dict:
+    return {
+        "1.0.1": (
+            (tr("Audio et sous-titres"),
+             tr("Trouve les langues cachées dans toutes les versions d'un film ou d'un épisode, et lance la bonne. C'est sur sa fiche.")),
+            (tr("Avance rapide"),
+             tr("Un appui sur la flèche : 10 secondes. Deux appuis : 30 secondes. Ça se change dans les Réglages.")),
+            (tr("Barre de lecture"),
+             tr("Un clic n'importe où sur la barre y va tout droit. Pareil pour le volume.")),
+            (tr("Ranger à la souris"),
+             tr("Garde le clic appuyé sur une chaîne ou une catégorie, et pose-la où tu veux.")),
+            (tr("Ordre des pays"),
+             tr("Choisis le 1er pays, puis le 2e, le 3e… C'est dans « Catégories affichées ».")),
+            (tr("Combats en PPV"),
+             tr("L'onglet Sport reconnaît les combats dans le nom des chaînes, comme « UFC Fight Night », et réunit les chaînes PPV.")),
+            (tr("Voix claires"),
+             tr("Le bouton change de couleur et affiche le niveau quand c'est activé.")),
+        ),
+    }
+
+
+def since(seen: str) -> dict:
+    """Ce qui est arrivé après la version « seen » ; sans elle, seulement la version installée."""
+    if not seen:
+        return {VERSION: news()[VERSION]} if VERSION in news() else {}
+    return {v: lines for v, lines in news().items() if numbers(seen) < numbers(v) <= numbers(VERSION)}
+
+
+class News(QDialog):
+    def __init__(self, parent, found: dict):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Nouveautés"))
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        inside = QWidget()
+        rows = QVBoxLayout(inside)
+        rows.setContentsMargins(0, 0, 8, 0)
+        rows.setSpacing(8)
+        count = 0
+        for version, lines in found.items():
+            if len(found) > 1:
+                rows.addWidget(QLabel(tr("Version {0}").format(version.removesuffix(".0")), objectName="soft"))
+            for title, words in lines:
+                card = QFrame(objectName="account")
+                box = QVBoxLayout(card)
+                box.setContentsMargins(16, 11, 16, 12)
+                box.setSpacing(3)
+                name = QLabel(title)
+                name.setStyleSheet("font-weight: 700; font-size: 15px;")
+                box.addWidget(name)
+                box.addWidget(QLabel(words, objectName="soft", wordWrap=True))
+                rows.addWidget(card)
+                count += 1
+        rows.addStretch()
+        area = QScrollArea(widgetResizable=True, frameShape=QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setWidget(inside)
+        area.viewport().setAutoFillBackground(False)
+        inside.setAutoFillBackground(False)
+        ok = QPushButton(tr("C'est compris"), objectName="main", default=True)
+        ok.clicked.connect(self.accept)
+        end = QHBoxLayout()
+        end.addStretch()
+        end.addWidget(ok)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 24, 28, 22)
+        layout.setSpacing(14)
+        layout.addWidget(QLabel(tr("Quoi de neuf dans {0} {1}").format(APP_NAME, VERSION.removesuffix(".0")), objectName="logo"))
+        layout.addWidget(area, 1)
+        layout.addLayout(end)
+        self.resize(600, min(170 + 78 * count, 660))

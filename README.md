@@ -28,7 +28,7 @@
 | **Tes sources** | Codes Xtream, listes M3U et portails Stalker |
 | **Tes propres vidéos** | Celles de ton PC, avec [Jellyfin](https://jellyfin.org) (gratuit), sans perte de qualité |
 | **Télé et PC d'accord** | Reprises, favoris et catégories se synchronisent par ta box, sans compte |
-| **Rangé à ton goût** | Tu choisis les catégories, leur ordre et le pays qui passe en premier |
+| **Rangé à ton goût** | Tu choisis les catégories, leur ordre et les pays qui passent en premier |
 | **Pour toi** | Des idées d'après ce que tu regardes, des titres similaires et les nouveaux épisodes |
 | **Sauvegarde** | Un fichier protégé par mot de passe, à reprendre sur une télé ou un PC |
 | **Toute la famille** | Un profil chacun, un profil enfant et un code parental |

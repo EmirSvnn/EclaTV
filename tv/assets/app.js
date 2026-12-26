@@ -11,7 +11,7 @@ const ICONES = {
   source: '<path d="M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3"/>',
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
-const DEFAUTS = {langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
+const DEFAUTS = {sautUn: 10, sautDeux: 30, langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
   saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
 const R = Object.assign({}, DEFAUTS, garde.lit("reglages", {}));
 if (!garde.lit("graphite", false)) { if (R.ambiance === "eclat") { R.ambiance = "graphite"; garde.ecrit("reglages", R); } garde.ecrit("graphite", true); }      // devient l'ambiance d'origine, une seule fois
@@ -138,7 +138,7 @@ async function ouvre(id, neuf) {
 }
 function gardeCompte(s, x) { if (s.genre === "xtream") memo.ecrit("compte " + s.id, {pour: s.url + s.identifiant, infos: {statut: x.statut, fin: x.fin, connexions: x.connexions, fuseau: x.fuseau, formats: x.formats}}); }
 /* La source a envoyé une liste plus récente : elle servira au prochain écran ouvert. */
-function suitListes(x, id) { x.neuve = genre => { if (S !== x) return; delete visibles["g:" + genre]; delete visibles["t:" + genre]; if (genre === "tv") delete visibles.lignes; else delete rayons[genre]; }; x.memoire = id; return x; }
+function suitListes(x, id) { x.neuve = genre => { if (S !== x) return; delete visibles["g:" + genre]; delete visibles["t:" + genre]; if (genre === "tv") { delete visibles.lignes; rencontres = null; } else delete rayons[genre]; }; x.memoire = id; return x; }
 /* Tout ce qui dépend de la source ou du profil est recalculé. */
 let visibles = {}, air = {};
 const memoire = {};
@@ -170,7 +170,8 @@ async function lignesTV() {
   return visibles.lignes = visibles.lignes || (async () => {
     let l = ordonne(range1(await tout("tv"))); const m = new Map();
     if (R.ordre === "source" && ordres.tv) { const rang = new Map((await groupes("tv")).map((g, i) => [g.id, i])); l = l.slice().sort((a, b) => rang.get(a.groupe) - rang.get(b.groupe)); }
-    l.forEach(t => (t.versions || [t]).forEach(v => m.set(v.id, t)));
+    if (Object.keys(ordres).some(k => k.indexOf("c:") === 0)) await groupes("tv").catch(() => []);      // rangées par nom de catégorie
+    l = rangeChaines(l); l.forEach(t => (t.versions || [t]).forEach(v => m.set(v.id, t)));
     return {liste: l, par: m};
   })().catch(e => { delete visibles.lignes; throw e; });
 }

@@ -152,14 +152,17 @@ let rencontres = null;
 function lesRencontres() {
   if (rencontres) return rencontres;
   rencontres = (async () => {
-    const {par} = await lignesTV(), n = Math.floor(Date.now() / 1000);
-    return Sport.trouve(await questionGuide("cherche", {a: n - 6 * 3600, b: n + 3 * 86400, mots: Sport.TOUT, chaine: MOTS.CHAINE}), par).map(x => Object.assign(x, {de: x.de + R.decalage * 60, a: x.a + R.decalage * 60}));
+    const {par, liste} = await lignesTV(), n = Math.floor(Date.now() / 1000), g = await questionGuide("cherche", {a: n - 6 * 3600, b: n + 3 * 86400, mots: Sport.TOUT, chaine: MOTS.CHAINE}).catch(() => null);
+    const vus = g ? Sport.trouve(g, par).map(x => Object.assign(x, {de: x.de + R.decalage * 60, a: x.a + R.decalage * 60})) : [];
+    return Sport.dedies(vus, liste, c => nomsGroupes["tv" + c.groupe] || c.groupe);         // les soirées PPV n'ont souvent pas de guide
   })().catch(e => { rencontres = null; throw e; });
   rencontres.quand = Date.now(); return rencontres;
 }
 const quandMatch = x => !x.aFixer ? jourDe(x.debut) + ", " + heure(x.debut) : T([0, 6].indexOf(new Date(x.debut * 1000).getDay()) >= 0 ? "Week-end du {0}, jour et heure à confirmer" : "Le {0}, à confirmer", new Date(x.debut * 1000).toLocaleDateString(CODES[langueApp]));
 /* Le guide TV connaît le vrai jour et la vraie heure d'un match du calendrier seul. */
 function relieMatchs(l, r) { l.forEach(x => { x.tv = r.find(y => Sport.estMatch(y, x)); if (x.simple && x.tv) { x.debut = x.tv.de; x.aFixer = false; x.etat = "avenir"; } }); return l; }
+/* Ce qu'on sait de l'heure : sûre, seulement annoncée par le nom de la chaîne, ou rien. */
+const quandRencontre = (x, court) => x.general ? T("Leur nom ne dit pas ce qui passe") : x.de ? court ? jourDe(x.de).slice(0, 14) + " " + heure(x.de) : jourDe(x.de) + ", " + heure(x.de) : x.dit ? T("Annoncé : {0}", x.dit) : T("Horaire non donné");
 const equipes = () => garde.lit(place0("equipes"), []);
 function dessineRencontre(c, x) {
   c.className += " rencontre";
@@ -174,14 +177,14 @@ function dessineRencontre(c, x) {
   const direct = x.de <= n && x.a > n;
   c.appendChild(el("div", "coupe doux petit", x.emission ? x.competition : Sport.nom(x.sport) + (x.competition ? "  ·  " + x.competition : "")));
   c.appendChild(el("div", "nomme", x.nom));
-  const p = el("div", "coupe petit"); if (direct) p.appendChild(el("span", "enlair", T("En direct") + "   ")); p.appendChild(document.createTextNode((direct ? "" : jourDe(x.de).slice(0, 14) + " " + heure(x.de) + "   ") + (x.encore ? T("Rediffusion") + "   " : "") + (x.emission ? "" : T(x.chaines.length > 1 ? "{0} chaînes" : "{0} chaîne", x.chaines.length)))); c.appendChild(p);
+  const p = el("div", "coupe petit"); if (direct) p.appendChild(el("span", "enlair", T("En direct") + "   ")); p.appendChild(document.createTextNode((direct ? "" : quandRencontre(x, true) + "   ") + (x.encore ? T("Rediffusion") + "   " : "") + (x.emission ? "" : T(x.chaines.length > 1 ? "{0} chaînes" : "{0} chaîne", x.chaines.length)))); c.appendChild(p);
 }
 function ouvreRencontre(x) {
   const suivre = [].concat(x.cotes || [], x.a && x.a.nom ? [x.a.nom, x.b.nom] : []).slice(0, 2), l = [], tv = x.tv || (x.chaines ? x : null), n = Date.now() / 1000;
-  if (tv) tv.chaines.forEach(o => { const v = peutRevoir(o.c, o.e); l.push([o.c.nom, () => o.e.de > n + 300 ? carte(o.c, o.e) : o.e.a < n && v ? joueReplay(o.c, v, o.e, 0) : regarde(o.c), o.direct ? T("Direct") : o.e.de > n ? heure(o.e.de) : ""]); });
+  if (tv) tv.chaines.forEach(o => { if (!o.e) return l.push([o.c.nom, () => regarde(o.c), ""]); const v = peutRevoir(o.c, o.e); l.push([o.c.nom, () => o.e.de > n + 300 ? carte(o.c, o.e) : o.e.a < n && v ? joueReplay(o.c, v, o.e, 0) : regarde(o.c), o.direct ? T("Direct") : o.e.de > n ? heure(o.e.de) : ""]); });
   suivre.forEach(e => { const on = Sport.suivie(equipes(), [e]); l.push([T(on ? "Ne plus suivre {0}" : "Suivre {0}", e), () => { garde.ecrit(place0("equipes"), on ? equipes().filter(y => !Sport.suivie([y], [e])) : equipes().concat(e)); avis(T(on ? "{0} n'est plus suivi" : "{0} est suivi", e)); }]); });
   l.push(["Fermer", () => {}]);
-  const texte = x.genre === "match" ? x.competition + "  ·  " + quandMatch(x) + (x.simple ? "  ·  " + T("Calendrier seulement : pas de score pour ce championnat") : "") + (x.score ? "  ·  " + x.score.join(" – ") : "") + (tv ? "" : ".  " + T("Aucune de tes chaînes ne l'annonce dans le guide.")) : jourDe(x.de) + ", " + heure(x.de) + (x.competition ? "  ·  " + x.competition : "");
+  const texte = x.genre === "match" ? x.competition + "  ·  " + quandMatch(x) + (x.simple ? "  ·  " + T("Calendrier seulement : pas de score pour ce championnat") : "") + (x.score ? "  ·  " + x.score.join(" – ") : "") + (tv ? "" : ".  " + T("Aucune de tes chaînes ne l'annonce dans le guide.")) : quandRencontre(x) + (x.competition ? "  ·  " + x.competition : "");
   choix(x.genre === "match" ? x.a.nom + " – " + x.b.nom : x.nom, l, 0, texte);
 }
 async function ecranSport(mien) {
@@ -190,8 +193,8 @@ async function ecranSport(mien) {
   let r = []; try { r = await lesRencontres(); } catch (e) { r = []; }
   if (!encore(mien)) return;
   attente.remove();
-  const n = Date.now() / 1000, futur = r.filter(x => x.a > n), jour = k => { const d = new Date(); d.setHours(0, 0, 0, 0); return d / 1000 + k * 86400; };
-  const cats = [{id: "direct", nom: "En direct", f: () => futur.filter(x => x.de <= n)}, {id: "24h", nom: "24 h à venir", f: () => futur.filter(x => x.de < n + 86400)}, {id: "jour", nom: "Aujourd'hui", f: () => futur.filter(x => x.de < jour(1))}, {id: "demain", nom: "Demain", f: () => futur.filter(x => x.de >= jour(1) && x.de < jour(2))},
+  const n = Date.now() / 1000, futur = r.filter(x => x.a > n || !x.de).sort((a, b) => !!a.general - !!b.general || !a.de - !b.de || !a.dit - !b.dit || a.de - b.de), le = (x, k) => x.de ? 0 : x.jour && Math.round((x.jour - jour(0)) / 86400) === k, jour = k => { const d = new Date(); d.setHours(0, 0, 0, 0); return d / 1000 + k * 86400; };
+  const cats = [{id: "direct", nom: "En direct", f: () => futur.filter(x => x.de && x.de <= n)}, {id: "24h", nom: "24 h à venir", f: () => futur.filter(x => x.de ? x.de < n + 86400 : !x.general && (x.jour ? le(x, 0) || le(x, 1) : x.sport === "combat"))}, {id: "jour", nom: "Aujourd'hui", f: () => futur.filter(x => x.de && x.de < jour(1) || le(x, 0))}, {id: "demain", nom: "Demain", f: () => futur.filter(x => x.de >= jour(1) && x.de < jour(2) || le(x, 1))},
     {id: "equipes", nom: "Mes équipes", f: () => futur.filter(x => Sport.suivie(equipes(), x.cotes)), vide: "Ouvre une rencontre, puis choisis « Suivre »."}, {id: "cal", nom: "Calendrier"}, {id: "turquie", nom: "Süper Lig"}, {id: "resultats", nom: "Résultats"}, {id: "table", nom: "Classements"}, {id: "buteurs", nom: "Buteurs"}];
   MOTS.SPORTS.forEach(s => { const k = futur.filter(x => x.sport === s[0]); if (k.length) cats.push({id: "s:" + s[0], nom: T(s[1]) + "  ·  " + k.length, f: () => k}); });
   let demandee = 0, minuteur = 0, note = null, affichee = null, table = null, competitions = null;

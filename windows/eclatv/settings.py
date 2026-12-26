@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QForm
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from eclatv.i18n import comma, tr
+from eclatv.news import News, since
 from eclatv import APP_NAME, VERSION, catalog, i18n, sources, theme
 from eclatv import pictures as shop
 from eclatv.guide_view import clock, day_name
@@ -180,6 +181,10 @@ class Settings(QDialog):
         self.check_update.clicked.connect(self._look_update)
         page.addRow(self.check_update)
         tabs.know(tr("mise à jour version nouvelle"), self.check_update)
+        news = QPushButton(tr("Voir les nouveautés"), autoDefault=False, enabled=bool(since("")))
+        news.clicked.connect(lambda: News(self, since("")).open())
+        page.addRow(news)
+        tabs.know(tr("Nouveautés"), news)
         self.update_words = self._note(tr("Version installée : {0}").format(VERSION.removesuffix(".0")))
         page.addRow(self.update_words)
 
@@ -219,6 +224,11 @@ class Settings(QDialog):
                      ((tr("Au lancement et en cas de souci"), "utile"), (tr("Toujours visible"), "toujours"), (tr("Jamais"), "jamais")),
                      tr("En haut de la vidéo : réseau, Internet, serveur et flux. Touche C pour l'afficher ou l'enlever. "
                      "Il ouvre une simple connexion vers 1.1.1.1 et vers ta source, sans rien leur envoyer."))
+        self._choice(page, "tap", tr("Un appui sur ← ou →"),
+                     tuple((tr("{0} secondes").format(s), s) for s in (5, 10, 15, 20, 30)))
+        self._choice(page, "taps", tr("Deux appuis sur ← ou →"),
+                     ((tr("{0} secondes").format(20), 20), (tr("{0} secondes").format(30), 30), (tr("1 minute"), 60), (tr("{0} secondes").format(90), 90), (tr("2 minutes"), 120)),
+                     tr("Pendant un film, une série ou un replay. Chaque appui de plus ajoute la même durée. Les boutons « et » font pareil."))
         self._choice(page, "jump", tr("Saut court (Ctrl + flèches)"),
                      ((tr("10 secondes"), 10), (tr("15 secondes"), 15), (tr("30 secondes"), 30), (tr("1 minute"), 60)))
         self._choice(page, "jump_long", tr("Saut long (Ctrl + Maj + flèches)"),

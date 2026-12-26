@@ -19,6 +19,7 @@ const parNom = s => s.genre === "m3u";
 const cleTV = (t, nomGroupe) => "tv|" + plat(t.nom) + "|" + plat(nomGroupe);
 const cleNeutre = (s, t) => !parNom(s) ? cleTitre(t) : t.genre === "tv" ? cleTV(t, t.groupe) : t.genre + "|" + plat(t.brut || t.nom);
 
+const estChaines = g => g.indexOf("c:") === 0;              // l'ordre des chaînes d'une catégorie
 const PAGES1 = ["tv", "film", "serie", "r:accueil", "r:film", "r:serie"], VIDE1 = () => ({r: {}, f: {}, m: {}, o: {}});
 const partage = Object.assign({etat: {}, ici: {}}, garde.lit("partage", {}));
 const gardePartage = () => garde.ecrit("partage", partage);
@@ -44,10 +45,11 @@ async function releve(s, p) {
   const autres = {}; Object.keys(i.a).forEach(k => { autres[i.a[k]] = k; });                  // la même chaîne sous un autre numéro
   const fk = new Map(Object.keys(f).map(k => [autres[k] || cleNeutre(s, f[k]), f[k].quand])); compare(e.f, new Set(fk.keys()), i.f, k => fk.get(k)); i.f = Array.from(fk.keys());
   const mk = new Set(Object.keys(m).map(k => k.indexOf("r:") === 0 ? "r|" + k.slice(2).replace(":", "|") : k.split(":")[0] + "|" + m[k])); compare(e.m, mk, i.m, () => 0); i.m = Array.from(mk);
-  for (const g of PAGES1) {
+  for (const g of PAGES1.concat(Array.from(new Set(Object.keys(o).concat(Object.keys(i.o)).filter(estChaines))))) {
     const l = JSON.stringify(o[g] || []); if (l === (i.o[g] || "[]")) continue;
     let noms = o[g] || [];
     if (g[1] !== ":" && noms.length && !(parNom(s) && !(S1 instanceof Xtream))) { if (!S1) continue; const c = new Map((await S1.groupes(g).catch(() => [])).map(x => [x.id, x.nom])); if (!c.size) continue; noms = noms.map(k => c.get(k)).filter(Boolean); }
+    if (estChaines(g) && noms.length) { if (parNom(s)) continue; noms = noms.map(k => "tv:" + k); }
     i.o[g] = l; e.o[g] = [i.q[g] = Date.now(), noms];
   }
 }
@@ -115,9 +117,10 @@ function pose2(s, p, lus, manque) {
     if (!la.length) groupesDe(g).filter(x => x.nom === nom).forEach(x => { m[g + ":" + x.id] = nom; cm++; });
   }
   for (const g of Object.keys(e.o)) {
-    if (PAGES1.indexOf(g) < 0 || e.o[g][0] <= (i.q[g] || 0)) continue;
+    if (PAGES1.indexOf(g) < 0 && !estChaines(g) || e.o[g][0] <= (i.q[g] || 0)) continue;
     let l = e.o[g][1];
     if (g[1] !== ":" && l.length) { if (!S1) continue; const c = new Map(groupesDe(g).map(x => [x.nom, x.id])); if (!c.size) continue; l = l.map(x => c.get(x)).filter(Boolean); }
+    if (estChaines(g) && l.length) { if (parNom(s)) { if (!S1) continue; const m1 = cherche1("tv"); l = l.map(k => (m1.get(k) || {}).id).filter(Boolean); if (!l.length) continue; } else l = l.map(k => String(k).replace(/^tv:/, "")); }
     if (l.length) o[g] = l; else delete o[g];
     i.q[g] = e.o[g][0]; i.o[g] = JSON.stringify(o[g] || []); co++;
   }

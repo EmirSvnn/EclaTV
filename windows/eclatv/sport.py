@@ -8,10 +8,13 @@ from bisect import bisect_left
 from collections import Counter
 from functools import lru_cache
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from eclatv.i18n import tr
 from eclatv.epg import DAY, Programme
 from eclatv.models import Channel, fold
+from eclatv.models import plain as plain_letters
 
 # Du plus précis au plus large : « football américain » avant « football ».
 SPORTS = (
@@ -95,6 +98,9 @@ class Event:
     stop: int = 0
     shows: list = field(default_factory=list)      # (chaîne, émission ou None, en direct annoncé)
     again: bool = False           # sans doute une rediffusion
+    day: int = 0                  # jour écrit dans le nom de la chaîne
+    said: str = ""                # date et heure telles que le nom les donne, sans fuseau connu
+    general: bool = False         # les chaînes PPV dont le nom ne dit pas ce qui passe
 
     def live(self, now: float) -> bool:
         return bool(self.start) and self.start <= now < self.stop
@@ -314,29 +320,161 @@ def _add_quiet_shows(events, others) -> None:
                 shows.append(show)
 
 
+# --- Chaînes ouvertes pour une soirée : « PPV 4 | UFC 312 », « doumbe vs jake paul » ---
+# La télé fait la même chose dans assets/sport.js.
+PAID = re.compile(r"(?<!\w)(?:ppv ?#?\d*|pay[- ]?per[- ]?view)(?!\w)")
+SPECIAL = re.compile(r"(?<!\w)(?:events?|evenements?|etkinlik(?:ler)?|special)(?!\w)")
+NOTHING = re.compile(r"no (?:event|stream|game|match|signal)|off ?air|offline|aucun|pas d'evenement|coming soon|(?<!\w)tb[ad](?!\w)|to be announced|not started|stand ?by")
+SHOWN = re.compile(r"(?<!\w)(?:fight night|royal rumble|summer ?slam|wrestlemania|survivor series|money in the bank|elimination chamber|backlash|"
+                   r"clash (?:at|in|of) \w+|night of champions|bad blood|crown jewel|power slap|bkfc|misfits|rizin|one championship|"
+                   r"premier boxing|top rank|contender series|hexagone|glory \d+|cage warriors)(?!\w)")
+GENERAL = set("ppv ufc wwe aew mma boxing boxe boks box fight fights combat catch wrestling dazn espn event events evenement evenements live direct main "
+              "hd fhd uhd sd 4k 8k hevc raw vip h265 h264 fps channel chaine tv sport sports pay per view network plus pass feed backup multi card the "
+              "fr us uk en usa eng tr de es it pt nl ca be ar only official stream on all special vs".split())
+QUALITY = re.compile(r"\b(?:4k|8k|uhd|fhd|hd|sd|hevc|raw|vip|h\.?26[45]|\d{2} ?fps|1080[pi]?|720p|3840p|2160p)\b", re.I)
+COUNTRY = re.compile(r"^\W*[A-Z]{2,3}\s*[|:\-–]\s*")
+COUNTER = re.compile(r"\b(?:ppv|pay[- ]?per[- ]?view|(?:live |special )?events?|channel|ch)\b\s*#?\d*\b", re.I)
+LEAGUES = {
+    "basket": "hawks celtics nets hornets bulls cavaliers mavericks nuggets pistons warriors rockets pacers clippers lakers grizzlies heat bucks timberwolves "
+              "pelicans knicks thunder magic 76ers sixers suns blazers kings spurs raptors jazz wizards",
+    "us": "cardinals falcons ravens bills panthers bears bengals browns cowboys broncos lions packers texans colts jaguars chiefs raiders chargers rams dolphins "
+          "vikings patriots saints giants jets eagles steelers 49ers seahawks buccaneers titans commanders yankees sox mets dodgers cubs astros braves phillies "
+          "padres mariners rangers orioles rays twins guardians tigers royals angels athletics brewers pirates reds rockies diamondbacks nationals marlins",
+    "hockey": "bruins sabres flames hurricanes blackhawks avalanche stars oilers panthers kings wild canadiens predators devils islanders rangers senators flyers "
+              "penguins sharks kraken blues lightning leafs canucks knights capitals jets ducks wings"}
+LEAGUES = {name: set(words.split()) for name, words in LEAGUES.items()}
+NATIONS = set("germany england spain italy turkey netherlands belgium france brazil argentina portugal morocco algeria tunisia usa croatia switzerland scotland "
+              "wales ireland japan mexico".split())
+CLUBS = (set(ALIASES.values()) - NATIONS) | set("arsenal chelsea liverpool everton newcastle fulham brentford brighton burnley sunderland leeds villa benfica porto "
+                                                "ajax feyenoord celtic lazio atalanta fiorentina torino bologna betis girona osasuna getafe auxerre angers "
+                                                "toulouse nantes metz lorient trabzonspor basaksehir samsunspor konyaspor".split())
+MONTHS = {"jan": 1, "fev": 2, "feb": 2, "mar": 3, "avr": 4, "apr": 4, "mai": 5, "may": 5, "jun": 6, "juin": 6, "jul": 7, "juil": 7, "aou": 8, "aug": 8,
+          "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+ZONES = {"et": "America/New_York", "est": "America/New_York", "edt": "America/New_York", "ct": "America/Chicago", "pt": "America/Los_Angeles", "pst": "America/Los_Angeles",
+         "pdt": "America/Los_Angeles", "uk": "Europe/London", "bst": "Europe/London", "gmt": "UTC", "utc": "UTC", "cet": "Europe/Paris", "cest": "Europe/Paris",
+         "paris": "Europe/Paris", "trt": "Europe/Istanbul"}
+HOUR = re.compile(r"(?<![\w:/.-])(\d{1,2})(?:\s?[:h]\s?(\d{2})(?::\d{2})?)?\s?(am|pm)?(?:\s?\(?(" + "|".join(ZONES) + r")\b\)?)?(?![\w:/.])")
+ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+DAYS = re.compile(r"(?<![\w:/.-])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?(?![\w/.-])")
+NAMED = re.compile(r"(?<!\w)(?:(\d{1,2})(?:st|nd|rd|th|er)? (jan|fev|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|aou|aug|sep|oct|nov|dec)[a-z]*|"
+                   r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:st|nd|rd|th)?)(?!\w)")
+STOP = re.compile(r"\s*\(?\b(?:stop|end|fin)\s?[:=].*$", re.I)
+
+
+def _date(year, month, day):
+    try:
+        return datetime(year, month, day)
+    except ValueError:
+        return None
+
+
+def when(text: str, now: float) -> tuple[int, int, str, str]:
+    """Date et heure écrites dans un nom : (début sûr, jour, ce qui est annoncé, nom sans la date).
+    Sans fuseau, l'heure est montrée telle quelle : la deviner ferait rater le combat."""
+    text = STOP.sub("", text)
+    plain, today = fold(text), datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    if len(plain) != len(text):                 # une lettre qui se déplie : les places ne correspondent plus
+        text = plain
+    day, spans = None, []
+    if m := ISO.search(plain):
+        day = _date(*map(int, m.groups()))
+    elif m := NAMED.search(plain):
+        day = _date(today.year, MONTHS[m[2] or m[3]], int(m[1] or m[4]))
+    elif m := DAYS.search(plain):
+        a, b = int(m[1]), int(m[2])
+        near = [d for d in (_date(y, *p) for y in (today.year, today.year - 1, today.year + 1) for p in ((b, a), (a, b))) if d]
+        day = min(near, key=lambda d: abs(d - today)) if near else None
+    if day and not ISO.search(plain) and today - day > timedelta(days=200):
+        day = _date(day.year + 1, day.month, day.day)
+    if day and not -4 <= (day - today).days <= 60:
+        day = None
+    if day:
+        spans.append(m.span())
+    start, hour = 0, ""
+    for h in HOUR.finditer(plain):
+        if not (h[2] or h[3]) or any(a < h.end() and h.start() < b for a, b in spans):
+            continue
+        number, minute = int(h[1]), int(h[2] or 0)
+        if h[3]:
+            number = number % 12 + (12 if h[3] == "pm" else 0)
+        if number > 23 or minute > 59:
+            continue
+        spans.append(h.span())
+        hour = f"{number:02}:{minute:02}"
+        if h[4]:
+            try:
+                zone = ZoneInfo(ZONES[h[4]])
+            except (KeyError, OSError, ValueError):
+                break
+            there = day or datetime.fromtimestamp(now, zone)
+            start = int(datetime(there.year, there.month, there.day, number, minute, tzinfo=zone).timestamp())
+        break
+    for a, b in sorted(spans, reverse=True):
+        text = text[:a] + " " + text[b:]
+    said = " ".join(x for x in (f"{day:%d/%m}" if day else "", hour) if x) if not start else ""
+    return start, int(day.timestamp()) if day else 0, said, re.sub(r"\bstart\s?[:=]", " ", text, flags=re.I)
+
+
+def league(sides) -> str:
+    """Le sport de deux équipes connues, sinon rien : ce sont sans doute deux combattants."""
+    ends = [fold(s).split()[-1] for s in sides if s.split()]
+    if len(ends) == 2:
+        for name, teams in LEAGUES.items():
+            if ends[0] in teams and ends[1] in teams:
+                return name
+        names = [" ".join(sorted(tokens(s) - VARIANT)) for s in sides]
+        if any(n in CLUBS for n in names) or all(n in NATIONS for n in names):
+            return "foot"
+    return ""
+
+
+def proper(side: str) -> str:
+    return side.title() if side.islower() or side.isupper() and len(side) > 4 else side
+
+
 def _dedicated(events, past, lines) -> list[Event]:
-    """Chaînes ouvertes pour une rencontre : « PPV 4 | UFC 312 », « Ligue 1+ 3 : PSG vs OM »."""
-    now, extra = time.time(), []
+    """« PPV 4 | UFC 312 », « Ligue 1+ 3 : PSG vs OM », « doumbe vs jake paul »."""
+    now, extra, general = time.time(), [], Event("combat", tr("Chaînes PPV"), general=True)
     for channel in lines:
-        name = channel.source_name or channel.name
-        plain = fold(name)
-        sport = kind(plain) or kind(fold(channel.group))
-        if not sport:
+        name = plain_letters(channel.source_name or channel.name)
+        plain, group = fold(name), fold(channel.group)
+        named, grouped = kind(plain), kind(group)
+        paid = bool(PAID.search(plain) or PAID.search(group))
+        special = paid or bool(SPECIAL.search(plain) or SPECIAL.search(group))
+        strong = bool(STRONG.search(name))
+        if not named and not grouped and not special and not (strong and CHANNEL.search(group)):
             continue
-        sides = versus(name) if STRONG.search(name) or WEAK.search(name) else ()
-        number = NIGHT.search(plain)
-        if not sides and not number:
+        start, day, said, bare = when(name, now)
+        if day and day < now - 2 * DAY or start and start < now - 8 * 3600:
+            continue                                 # le nom n'a pas encore été changé depuis la dernière soirée
+        bare = re.sub(r"\s+", " ", COUNTER.sub(" : ", QUALITY.sub(" ", COUNTRY.sub("", bare)))).strip(" :|-–•")
+        sides = tuple(map(proper, versus(bare))) if strong or (named or grouped) and WEAK.search(bare) else ()
+        number, title = NIGHT.search(plain), ""
+        sport = named or league(sides) or grouped or ("combat" if paid else "autre" if sides else "")
+        if not sides and number:
+            title = number.group().upper()
+        elif not sides and special and sport == "combat" and not NOTHING.search(plain):
+            own = {w for w in re.findall(r"\w+", fold(bare)) if w not in GENERAL and not w.isdigit()}
+            if own and named == "combat" or SHOWN.search(plain):
+                title = re.sub(r"\s*[:|•]\s*", " : ", bare)[:70].strip(" :")
+        if not sides and not title:
+            if paid and sport == "combat":
+                general.shows.append((channel, None, False))
             continue
-        pair, words = tuple(map(tokens, sides)), _words(number.group() if number else name)
+        pair, words = tuple(map(tokens, sides)), _words(number.group() if number else bare)
         near = [e for e, p, w in past if e.stop > now and e.start < now + 2 * DAY
                 and (same_sides(pair, p) if pair else words <= w or number and number.group() in fold(f"{e.competition} {e.shows and e.shows[0][1] and e.shows[0][1].title}"))]
         if not near:
-            near = [e for e, p, w in extra if (same_sides(pair, p) if pair else words == w)]
+            near = [e for e, p, w in extra if (same_sides(pair, p) if pair else not p and words == w or number and number.group() in fold(e.competition))]
         if near:
             event = min(near, key=lambda e: (e.again, e.start))
+            if event.sport == "autre" and sport != "autre":
+                event.sport = sport
+            if not event.start and (start or said and not event.said):        # une autre chaîne donne l'heure, ou la donne mieux
+                event.start, event.stop, event.day, event.said = start, start + 6 * 3600 if start else 0, day, said
         else:
-            event = Event(sport, " – ".join(sides) if sides else number.group().upper(), sides, competition(name, sides))
+            event = Event(sport, " – ".join(sides) if sides else title, sides, competition(bare, sides) if sides else "", start, start + 6 * 3600 if start else 0, day=day, said=said)
             extra.append((event, pair, words))
         if all(channel.id != c.id for c, _, _ in event.shows):
             event.shows.append((channel, None, False))
-    return events + [e for e, _, _ in extra]
+    return events + [e for e, _, _ in extra] + ([general] if general.shows else [])
