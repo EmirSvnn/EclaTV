@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QCheckBox, QDialog, QLabel, QPushButton, QVBoxLayout
@@ -17,6 +18,7 @@ EXTRAS = ((r"8k|4320p?", "8K"), (r"hdr(?:10)?\+?|dolby ?vision", "HDR"), (r"\d\d
           (r"hevc|h\.? ?265|x265", "HEVC"), (r"raw", "RAW"))
 
 
+@lru_cache(60000)
 def quality(name: str) -> int:
     text = plain(name).lower()
     if re.search(r"\b(8k|4k|uhd|ultra ?hd|(?:4320|3840|2160)p?)\b", text):
@@ -28,6 +30,7 @@ def quality(name: str) -> int:
     return 1
 
 
+@lru_cache(60000)
 def base_name(name: str) -> str:
     text = re.sub(r"[(\[]\s*[)\]]", " ", QUALITY.sub(" ", plain(name)))
     return re.sub(r"\s+", " ", text).strip(" -|._:") or name

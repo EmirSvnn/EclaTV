@@ -4,7 +4,12 @@ const garde = {
   lit(nom, defaut) { try { const v = JSON.parse(localStorage.getItem(nom)); return v === null ? defaut : v; } catch (e) { return defaut; } },
   ecrit(nom, valeur) { try { localStorage.setItem(nom, JSON.stringify(valeur)); } catch (e) { /* mémoire pleine */ } }
 };
-const sansAccent = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const sansAccent = t => { t = String(t || ""); return (/^[\x00-\x7f]*$/.test(t) ? t : t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).toLowerCase(); };
+/* Un long calcul par petits morceaux : la télécommande répond pendant ce temps. */
+async function parLots(l, fait) {
+  let fin = performance.now() + 10;
+  for (let i = 0; i < l.length; i++) { fait(l[i], i); if (i % 100 === 99 && performance.now() > fin) { await new Promise(r => setTimeout(r)); fin = performance.now() + 10; } }
+}
 const cleNom = n => sansAccent(n).replace(/[^a-z0-9]+/g, " ").trim();
 const nombre = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const QUALITES = [["4K", /\b(4k|uhd|2160p)\b/i, 3], ["FHD", /\b(fhd|full ?hd|1080[pi])\b/i, 2], ["HD", /\b(hd|720p)\b/i, 1], ["SD", /\b(sd|480p|576[pi])\b/i, 0]];
@@ -85,8 +90,8 @@ class Xtream {
   /* Les listes sont gardées sur la télé : le démarrage suivant ne les attend plus. */
   async deja(quoi, demande1, neuve) {
     if (!this.memoire) return demande1();
-    const k = "lot " + this.memoire + " " + quoi, pour = this.s.url + this.s.identifiant + this.s.secret, m = await memo.lit(k).catch(() => null);
-    const prend = async () => { const l = await demande1(); this.quand = Date.now(); if (l.length) setTimeout(() => memo.ecrit(k, {quand: Date.now(), pour, l}), 2500); return l; };
+    const k = "lot " + this.memoire + " " + quoi, pour = this.s.url + this.s.identifiant + this.s.secret, m = await memo.litListe(k).catch(() => null);
+    const prend = async () => { const l = await demande1(); this.quand = Date.now(); if (l.length) setTimeout(() => memo.ecritListe(k, {quand: Date.now(), pour}, l), 2500); return l; };
     if (!m || m.pour !== pour || !m.l.length) return prend();
     if (Date.now() - m.quand > 6 * 36e5) setTimeout(() => prend().then(neuve).catch(() => {}), 6000);
     this.quand = Math.min(this.quand || Infinity, m.quand); return m.l;
@@ -107,7 +112,7 @@ class Xtream {
   async contenu1(genre, groupe) {
     const r = await this.api({tv: "get_live_streams", film: "get_vod_streams", serie: "get_series"}[genre], groupe === null ? {} : {category_id: groupe});
     if (!Array.isArray(r)) throw new Error(T("Le serveur n'a pas envoyé cette liste."));
-    return r.filter(x => x && (x.stream_id || x.series_id)).map(x => this["lit_" + genre](x));
+    const l = []; await parLots(r, x => { if (x && (x.stream_id || x.series_id)) l.push(this["lit_" + genre](x)); }); return l;
   }
   lit_tv(x) {
     const id = String(x.stream_id), ts = this.chemin("live", id, "ts"), hls = this.chemin("live", id, "m3u8");
@@ -231,9 +236,9 @@ async function source(s) {
   return x;
 }
 /* Une seule ligne pour « Une HD », « Une FHD » et « Une 4K » d'une même catégorie. */
-function regroupe(chaines) {
+async function regroupe(chaines) {
   const lignes = [], connus = new Map();
-  chaines.forEach(c => {
+  await parLots(chaines, c => {
     const cle = c.groupe + "|" + sansAccent(base(c.nom)), l = connus.get(cle);
     if (l) l.versions.push(c);
     else { const n = {genre: "tv", id: c.id, nom: c.nom, image: c.image, groupe: c.groupe, versions: [c]}; connus.set(cle, n); lignes.push(n); }

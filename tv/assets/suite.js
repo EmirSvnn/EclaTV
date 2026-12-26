@@ -44,10 +44,10 @@ function ecranCategories() {
     if (page !== "accueil") ordres[page] = c; if (r.length) ordres["r:" + page] = r; rangeOrdre();
   };
   const onglets = new Liste({parent: b, x: 0, y: 4.4, l: 60, h: 3.6, cl: 12, ch: 3.6, sens: "x", espace: .8, dessine(c, o) { c.className += " bouton saison"; c.textContent = T(o[1]); }, survol(o) { if (o[0] !== page) { page = o[0]; montre(); } }, ok() { vise(liste); }, clic(z) { vise(z); }});
-  const outils = boutons(b, 0, 9, [["Tout afficher", () => { l.forEach(x => { delete masques[x.m]; }); range.masques(); change = true; liste.redessine(); dis(); }], ["Tout masquer", () => { l.forEach(x => { masques[x.m] = x.nom; }); range.masques(); change = true; liste.redessine(); dis(); }], ["Ordre des pays", pays], ["Ordre d'origine", () => { delete ordres[page]; delete ordres["r:" + page]; rangeOrdre(); change = true; montre(); }]], 0, 78);
+  const outils = boutons(b, 0, 9, [["Tout afficher", () => { l.forEach(x => { delete masques[x.m]; }); range.masques(); change = true; liste.redessine(); dis(); }], ["Tout masquer", () => { l.forEach(x => { masques[x.m] = x.reel || x.nom; }); range.masques(); change = true; liste.redessine(); dis(); }], ["Ordre des pays", pays], ["Ordre d'origine", () => { delete ordres[page]; delete ordres["r:" + page]; rangeOrdre(); change = true; montre(); }]], 0, 78);
   const liste = new Liste({parent: b, x: 0, y: 16.2, l: 79, h: 32.4, cl: 79, ch: 4, espace: .4,
     dessine(c, o) { const pris = tenu && liste.objet === o; c.className += " texte" + (pris ? " tenu" : ""); c.appendChild(el("span", "coche" + (masques[o.m] ? "" : " oui"), masques[o.m] ? "" : "✓")); c.appendChild(el("div", "coupe" + (masques[o.m] ? " eteint" : ""), o.nom)); if (!o.g) c.appendChild(el("span", "badge", "EclaTV")); if (pris) c.appendChild(el("div", "valeur", "↕")); },
-    ok(o) { if (tenu) { tenu = false; range2(); } else { if (masques[o.m]) delete masques[o.m]; else masques[o.m] = o.nom; range.masques(); change = true; } liste.redessine(); dis(); },
+    ok(o) { if (tenu) { tenu = false; range2(); } else { if (masques[o.m]) delete masques[o.m]; else masques[o.m] = o.reel || o.nom; range.masques(); change = true; } liste.redessine(); dis(); },
     long(o) { if (tenu) return; l.splice(l.indexOf(o), 1); l.splice(o.g ? l.findIndex(x => x.g) < 0 ? l.length : l.findIndex(x => x.g) : 0, 0, o); range2(); liste.i = l.indexOf(o); liste.redessine(); dis(); }, clic(z) { vise(z); }});
   /* Les rangées d'EclaTV restent entre elles, au-dessus des catégories de la source. */
   const bouge = liste.bouge; liste.bouge = function (t) {
@@ -60,11 +60,11 @@ function ecranCategories() {
     tenu = false; const p = page, g = p === "accueil" ? [] : await S.groupes(p).catch(() => []);
     if (p !== page || !b.isConnected) return;
     const adulte = x => ADULTE.test(sansAccent(x.nom)) && (R.adulte || !!codeParental && !ouvert);
-    l = arrange((p === "accueil" ? RANGS_ACCUEIL : p === "tv" ? [] : RANGS_PAGE).map(n => ({id: n, nom: n, m: "r:" + p + ":" + n})), ordres["r:" + p], x => x.id).concat(arrange(g.filter(x => !adulte(x)).map(x => ({id: x.id, nom: x.nom, m: p + ":" + x.id, g: x})), ordres[p], x => x.id));
+    l = arrange((p === "accueil" ? RANGS_ACCUEIL : p === "tv" ? [] : RANGS_PAGE).map(n => ({id: n, nom: n, m: "r:" + p + ":" + n})), ordres["r:" + p], x => x.id).concat(arrange(g.filter(x => !adulte(x)).map(x => ({id: x.id, nom: nommeCat(p, x), reel: x.nom, m: p + ":" + x.id, g: x})), ordres[p], x => x.id));
     liste.montre(l, 0); dis();
   }
   function pays() {
-    const n = new Map(); l.forEach(x => { const p = x.g && paysDe(x.nom); if (p) n.set(p, (n.get(p) || 0) + 1); });
+    const n = new Map(); l.forEach(x => { const p = x.g && paysDe(x.reel); if (p) n.set(p, (n.get(p) || 0) + 1); });
     if (!n.size) return avis(page === "accueil" ? "Choisis d'abord TV, Films ou Séries." : "EclaTV ne reconnaît aucun pays dans les noms de ces catégories.");
     /* OK donne au pays la place suivante : 1, 2, 3… OK de nouveau la lui retire. */
     const tous = PAYS_CAT.filter(p => n.has(p[0])).sort((a, c) => n.get(c[0]) - n.get(a[0])), gardes = garde.lit(place0("pays"), {}), pris = (gardes[page] || []).filter(c => n.has(c)), h = Math.min(7, tous.length + 1), d = boite(48, 13 + h * 4.4);
@@ -74,7 +74,7 @@ function ecranCategories() {
       ok(o) {
         if (o) { const k = pris.indexOf(o[0]); if (k < 0) pris.push(o[0]); else pris.splice(k, 1); return z.redessine(); }
         d.ferme(); gardes[page] = pris; garde.ecrit(place0("pays"), gardes); if (!pris.length) return;
-        const r = l.filter(x => !x.g), c = l.filter(x => x.g), rang = x => { const k = pris.indexOf(paysDe(x.nom)); return k < 0 ? 99 : k; };
+        const r = l.filter(x => !x.g), c = l.filter(x => x.g), rang = x => { const k = pris.indexOf(paysDe(x.reel)); return k < 0 ? 99 : k; };
         l = r.concat(c.map((x, i) => [rang(x), i, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2])); range2(); liste.montre(l, r.length); vise(liste); dis(); avis("C'est rangé");
       }});
     z.montre(tous.concat([null]), 0); vise(z);

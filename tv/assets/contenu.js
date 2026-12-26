@@ -50,11 +50,12 @@ function favori(t) {
   range.favoris();
   avis(favoris[k] ? (tv ? "Ajouté aux favoris" : "Ajouté à ta liste") : (tv ? "Retiré des favoris" : "Retiré de ta liste"));
 }
-const mesFavoris = g => { const l = Object.values(favoris).filter(t => t.genre === g).sort((a, b) => b.quand - a.quand); return g === "tv" ? arrange(l, ordres["c:*favoris"], cleDans(ordres["c:*favoris"])) : l; };
+const mesFavoris = g => { const l = Object.values(favoris).filter(t => t.genre === g).sort((a, b) => b.quand - a.quand); if (g === "tv") l.forEach(nommeChaine); return g === "tv" ? arrange(l, ordres["c:*favoris"], cleDans(ordres["c:*favoris"])) : l; };
 const enCours = g => Object.values(reprises).filter(r => r.t && r.t.genre === g && !r.vu && !r.cache).sort((a, b) => b.quand - a.quand).map(r => r.t);
 function menuChaine(t, apres) {
+  const ici = () => va(ecran.nom);
   choix(t.nom, [["Regarder", () => regarde(t)], [favoris[cleTitre(t)] ? "Retirer des favoris" : "Ajouter aux favoris", () => { favori(t); apres(); }], ["Programmes", () => carteChaine(t)],
-    ["Enregistrer 1 heure", () => enregistre(t, (enCeMoment(t) || {}).nom || t.nom, Date.now() / 1000, Date.now() / 1000 + 3600)]]);
+    ["Enregistrer 1 heure", () => enregistre(t, (enCeMoment(t) || {}).nom || t.nom, Date.now() / 1000, Date.now() / 1000 + 3600)], ["Ouvrir en multi-écran", () => ouvreMulti(t, null)], ["Renommer", () => renomme(versions(t).map(v => "tv:" + v.id), t.reel || t.nom, t.nom, ici)]]);
 }
 
 /* --- La vitrine : tout ce qu'on sait du titre visé, sans l'ouvrir --- */
@@ -135,7 +136,7 @@ function rangees(rangs, o) {
 let rayons = {};
 async function biblio(genre) {
   const r = rayons[genre] = rayons[genre] || {};
-  return r.biblio = r.biblio || (async () => { const g = {}; (await groupes(genre)).forEach(x => { g[x.id] = x.nom; }); return r.pret = await Biblio.fait(await tout(genre), g); })().catch(e => { delete r.biblio; delete r.pret; throw e; });
+  return r.biblio = r.biblio || (async () => { const g = {}; (await groupes(genre)).forEach(x => { g[x.id] = x.reel || x.nom; }); return r.pret = await Biblio.fait(await tout(genre), g); })().catch(e => { delete r.biblio; delete r.pret; throw e; });
 }
 async function rayon(genre, nom) {
   const r = rayons[genre] = rayons[genre] || {};
@@ -153,7 +154,7 @@ async function rayon(genre, nom) {
       l = b.parmi(l);
     } catch (e) { avis(e.message); }
     if (typeof nom === "number") {               // un genre : TMDB d'abord, puis les catégories de la source qui portent ce nom
-      const m = new RegExp("\\b(?:" + MOTS.GENRES[genre].find(g => g[0] === nom)[2] + ")\\b"), g = new Set((await groupes(genre)).filter(x => m.test(sansAccent(x.nom))).map(x => x.id)), deja = new Set(l);
+      const m = new RegExp("\\b(?:" + MOTS.GENRES[genre].find(g => g[0] === nom)[2] + ")\\b"), g = new Set((await groupes(genre)).filter(x => m.test(sansAccent(x.reel || x.nom))).map(x => x.id)), deja = new Set(l);
       return b.unique(l.concat(b.titres.filter(t => g.has(t.groupe) && !deja.has(t)).sort((x, y) => y.date - x.date)), 600);
     }
     if (l.length) return b.unique(l);
@@ -207,7 +208,7 @@ async function cherche(mien) {
   vise(tete);
   if (!mots) return;
   const attente = message("Recherche…", 0, 11), voulu = sansAccent(mots).split(/\s+/);
-  const garde1 = l => l.filter(t => voulu.every(m => sansAccent(t.nom).indexOf(m) >= 0)).sort((a, b) => a.nom.length - b.nom.length).slice(0, 80);
+  const garde1 = async l => { const r = []; await parLots(l, t => { const n = sansAccent(t.nom); if (voulu.every(m => n.indexOf(m) >= 0)) r.push(t); }); return r.sort((a, b) => a.nom.length - b.nom.length).slice(0, 80); };
   const [tv, film, serie, emissions] = await Promise.all([lignesTV().then(l => garde1(l.liste)).catch(() => []), tout("film").then(garde1).catch(() => []), tout("serie").then(garde1).catch(() => []), chercheEmissions(voulu).catch(() => [])]);
   if (!encore(mien)) return;
   attente.remove();
@@ -231,7 +232,7 @@ async function parcours(genre) {
       {id: "genres", nom: "Genres", charge: async () => MOTS.GENRES[genre].map(x => ({genre: "tuile", id: x[0], nom: T(x[1])}))}, ...(cle("tmdb") ? [{id: "themes", nom: "Thèmes", charge: async () => themesDe(genre).map(x => ({genre: "tuile", id: "t:" + x.id, nom: T(x.nom), retour: "themes"}))}].concat(genre === "film" ? [rayonne("sagas", "Sagas")] : []) : []), rayonne("recents", "Récemment ajoutés"),
       {id: "reprendre", nom: "Reprendre", vide: "Ce que tu commences à regarder s'affichera ici.", charge: async () => enCours(genre)}, {id: "liste", nom: "Ma liste", vide: "Un appui long sur OK ajoute un titre ici.", charge: async () => mesFavoris(genre)},
       {id: "tout", nom: genre === "film" ? "Tous les films" : "Toutes les séries", charge: () => tout(genre)}];
-  g.forEach(x => cats.push({id: "c:" + x.id, nom: x.nom, brut: x, charge: async () => { const l = await S.contenu(genre, x.id); return tv ? rangeChaines(ordonne(range1(l))) : l; }}));
+  g.forEach(x => cats.push({id: "c:" + x.id, nom: x.nom, brut: x, charge: async () => { const l = await S.contenu(genre, x.id); return tv ? rangeChaines(ordonne(await range1(l))) : l; }}));
   let vitrine = null, note = null, demandee = 0, minuteur = 0, affichee = null, charge1 = false, rang = null;
   const liste = new Liste({parent: $("ecran"), x: 0, y: 5, l: 19, h: 46.5, cl: 19, ch: 4, espace: .4,
     dessine(c, o) { c.className += " texte"; c.appendChild(el("div", "coupe", o.nom)); },
@@ -316,10 +317,10 @@ async function parcours(genre) {
   montre(cats[d], m.case);
 }
 function menuCategorie(genre, g) {
-  const k = genre + ":" + g.id, v = verrous(), ferme = v[k] === undefined ? ADULTE.test(sansAccent(g.nom)) : v[k];
+  const k = genre + ":" + g.id, v = verrous(), ferme = v[k] === undefined ? ADULTE.test(sansAccent(g.reel || g.nom)) : v[k];
   const applique = () => { visibles = {}; rayons = {}; rencontres = null; va(genre); };
   const haut = async () => { const l = (await S.groupes(genre)).map(x => ({id: x.id})); ordres[genre] = [g.id].concat(arrange(l, ordres[genre], x => x.id).map(x => x.id).filter(x => x !== g.id)); rangeOrdre(); applique(); };
-  choix(g.nom, [["Mettre en premier", haut], ["Masquer cette catégorie", () => { masques[k] = g.nom; range.masques(); applique(); }], ["Tout organiser…", ecranCategories],
+  choix(g.nom, [["Mettre en premier", haut], ["Masquer cette catégorie", () => { masques[k] = g.reel || g.nom; range.masques(); applique(); }], ["Renommer", () => renomme(["g:" + k], g.reel || g.nom, g.nom, applique)], ["Tout organiser…", ecranCategories],
     [ferme ? "Ne plus verrouiller" : "Verrouiller avec le code parental", () => { if (!codeParental) return avis("Crée d'abord un code dans Réglages › Profils et code."); demandeCode(() => { v[k] = !ferme; garde.ecrit("verrous:" + courante, v); applique(); }); }], ["Annuler", () => {}]]);
 }
 

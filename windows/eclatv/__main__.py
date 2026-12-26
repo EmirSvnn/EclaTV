@@ -1,4 +1,5 @@
 """Démarrage : l'ambiance et la taille se choisissent avant de charger les écrans."""
+import gc
 import os
 import sys
 from pathlib import Path
@@ -55,6 +56,7 @@ def _trial(report: Path) -> int:
 
 
 def start() -> int:
+    gc.set_threshold(50_000, 20, 100)       # des dizaines de milliers de titres : le ménage de la mémoire passait trop souvent
     _own_vlc()
     if "--essai" in sys.argv[:-1]:
         return _trial(Path(sys.argv[sys.argv.index("--essai") + 1]))

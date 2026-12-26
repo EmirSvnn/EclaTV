@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QForm
 
 from eclatv.i18n import comma, tr
 from eclatv.news import News, since
+from eclatv.plans_view import Plans
 from eclatv import APP_NAME, VERSION, catalog, i18n, sources, theme
 from eclatv import pictures as shop
 from eclatv.guide_view import clock, day_name
@@ -204,6 +205,7 @@ class Settings(QDialog):
         self._choice(page, "quality", tr("Qualité préférée"),
                      ((tr("La meilleure possible"), 3), (tr("Full HD"), 2), ("HD", 1), (tr("SD : connexion lente"), 0)))
         self._check(page, "hide_separators", tr("Cacher les lignes décoratives"), tr("Comme « ##### SPORT ##### »."))
+        self._check(page, "clean_names", tr("Nettoyer les noms"), tr("« |FR| ★ TF1 HD ★ » devient « TF1 HD ». Un clic droit sur une chaîne ou une catégorie permet aussi de la renommer."))
         self._check(page, "channel_volume", tr("Retenir le volume de chaque chaîne"),
                     tr("Une chaîne trop forte ou trop faible garde son réglage."))
 
@@ -324,12 +326,17 @@ class Settings(QDialog):
         self._check(page, "next_episode", tr("Enchaîner les épisodes"))
         self._choice(page, "countdown", tr("Attente avant l'épisode suivant"),
                      ((tr("Aucune"), 0), (tr("5 secondes"), 5), (tr("8 secondes"), 8), (tr("15 secondes"), 15)))
+        ways = ((tr("Passer tout seul"), "auto"), (tr("Proposer un bouton"), "bouton"), (tr("Ne rien faire"), "non"))
+        self._choice(page, "intro_mode", tr("Intro et résumé"), ways,
+                     tr("Les moments viennent de TheIntroDB, une base gratuite. EclaTV lui envoie seulement le numéro du titre et de l'épisode."))
+        self._choice(page, "credits_mode", tr("Générique de fin"), ways, tr("Il passe à l'épisode suivant, ou à la scène cachée après le générique."))
         self._choice(page, "intro_skip", tr("Bouton « Passer l'intro »"),
                      ((tr("Caché"), 0), (tr("Avance de 30 s"), 30), (tr("Avance de 60 s"), 60), (tr("Avance de 85 s"), 85),
                       (tr("Avance de 90 s"), 90), (tr("Avance de 2 min"), 120)),
                      tr("Corrige le saut une fois : EclaTV s'en souvient pour toute la série, et propose le bouton au bon moment."))
         self._check(page, "no_spoil", tr("Anti-spoil : cacher titre et résumé des épisodes pas encore vus"))
         page.addRow(self._note("This product uses the TMDB API but is not endorsed or certified by TMDB."))
+        page.addRow(self._note(tr("Les intros et génériques viennent de theintrodb.org, remplie par ses utilisateurs.")))
 
         page = self._page(tabs, tr("Enregistrements"))
         self.folder = QLineEdit(self.values["video_folder"] or str(window.video_folder()), readOnly=True)
@@ -389,6 +396,11 @@ class Settings(QDialog):
                      ((tr("Selon la langue de l'application"), "auto"), (tr("Désactivé"), ""), *BACKUPS),
                      tr("Les chaînes sans programme sont cherchées par leur nom dans des guides publics : epgshare01.online, "
                      "epg.pw et iptv-epg.org."))
+        self._choice(page, "remind", tr("Me prévenir"), ((tr("Au début"), 0), *((tr("{0} min avant").format(m), m) for m in (2, 5, 10))), tr("Dans le guide, ouvre une émission à venir puis « Me prévenir ». EclaTV doit être ouvert."))
+        plans = QPushButton(tr("Rappels et enregistrements réguliers…"), autoDefault=False)
+        plans.clicked.connect(lambda: Plans(self, window).exec())
+        page.addRow("", plans)
+        tabs.know(tr("rappels enregistrer chaque diffusion"), plans)
         self._choice(page, "guide_at", tr("Le guide s'ouvre sur"), ((tr("Maintenant"), "maintenant"), (tr("Ce soir"), "soir")))
         self._choice(page, "guide_shift", tr("Décaler les heures"),
                      [(f"{m / 60:+g} h".replace(".", comma()) if m else tr("Aucun décalage"), m)

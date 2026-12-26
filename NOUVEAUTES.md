@@ -1,10 +1,10 @@
-Version 1.0.1, la même sur la télé et sur le PC.
+Version 1.0.2, la même sur la télé et sur le PC.
 
-- **Audio et sous-titres** : sur la fiche d'un film ou d'un épisode, EclaTV cherche les langues cachées dans toutes les versions et lance la bonne (télé et PC)
-- **Avance rapide** : un appui sur ← ou → = 10 secondes, deux appuis = 30 secondes, à changer dans les Réglages (télé et PC)
-- **Barre de lecture** : un clic n'importe où y va tout droit, pareil pour le volume (PC)
-- **Ranger à la souris** : garde le clic appuyé sur une chaîne ou une catégorie et pose-la où tu veux (PC). L'ordre arrive aussi sur la télé si les deux sont reliés
-- **Ordre des pays** : un 1er pays, puis un 2e, un 3e… (télé et PC)
-- **Combats en PPV** : l'onglet Sport les reconnaît dans le nom des chaînes, comme « UFC Fight Night », et réunit les chaînes PPV (télé et PC)
-- **Voix claires** : le bouton change de couleur et affiche le niveau (PC)
-- **Nouveautés** : une fenêtre les montre une fois après chaque mise à jour (télé et PC)
+- **Intro et générique** : EclaTV passe tout seul l'intro et le résumé, et propose l'épisode suivant dès le générique, quand la base gratuite TheIntroDB connaît la série (télé et PC)
+- **Image plus fluide** : la télé se met au rythme des films, à 24, 25 ou 50 Hz. L'écran devient noir une ou deux secondes au début ; ça se coupe dans Réglages › Lecture (télé)
+- **Me prévenir** : dans le guide, ouvre une émission à venir et EclaTV te prévient quand elle commence (télé et PC)
+- **Multi-écran** : jusqu'à quatre chaînes ensemble, maintenant aussi sur la télé
+- **Enregistrer à chaque diffusion** : une émission du guide est enregistrée chaque fois qu'elle passe sur la chaîne (télé et PC)
+- **Boutons de la télécommande** : choisis ce que font les boutons de couleur, ou une autre touche (télé)
+- **Noms plus propres** : un réglage enlève les décorations des noms, et on peut renommer une chaîne ou une catégorie (télé et PC)
+- **Plus rapide** : démarrage, recherche et grosses listes figent beaucoup moins l'écran (télé et PC)

@@ -1,6 +1,15 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.2", [
+    ["Intro et générique", "EclaTV passe tout seul l'intro et le résumé, et propose l'épisode suivant dès le générique, quand TheIntroDB connaît la série."],
+    ["Image plus fluide", "La télé se met au rythme des films. L'écran devient noir une ou deux secondes au début : ça se coupe dans Réglages › Lecture."],
+    ["Me prévenir", "Dans le guide, ouvre une émission à venir : EclaTV te prévient quand elle commence."],
+    ["Multi-écran", "Jusqu'à quatre chaînes ensemble. Pendant une chaîne : Plus… › Multi-écran."],
+    ["Enregistrer à chaque diffusion", "Dans le guide, une émission peut être enregistrée chaque fois qu'elle passe sur la chaîne."],
+    ["Boutons de la télécommande", "Choisis ce que font les boutons de couleur, dans Réglages › Télécommande."],
+    ["Noms plus propres", "Réglages › Chaînes › Nettoyer les noms. Et un appui long permet de renommer une chaîne ou une catégorie."],
+  ]],
   ["1.0.1", [
     ["Audio et sous-titres", "Trouve les langues cachées dans toutes les versions d'un film ou d'un épisode, et lance la bonne. C'est sur sa fiche."],
     ["Avance rapide", "Un appui sur la flèche : 10 secondes. Deux appuis : 30 secondes. Ça se change dans les Réglages."],

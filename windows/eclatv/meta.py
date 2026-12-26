@@ -26,6 +26,7 @@ DAY = 86400
 class Info:
     tmdb: int = 0
     imdb: str = ""
+    tvdb: int = 0             # ce que TheIntroDB préfère, pour les séries
     title: str = ""
     year: int = 0
     plot: str = ""
@@ -170,6 +171,7 @@ class Meta:
         credits = data.get("credits") or {}
         info.tmdb = tmdb
         info.imdb = data.get("imdb_id") or (data.get("external_ids") or {}).get("imdb_id") or ""
+        info.tvdb = int((data.get("external_ids") or {}).get("tvdb_id") or 0)
         info.title = data.get("title") or data.get("name") or ""
         date = str(data.get("release_date") or data.get("first_air_date") or "")[:4]
         info.year = int(date) if date.isdigit() else 0

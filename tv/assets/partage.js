@@ -16,7 +16,7 @@ function cleSource(s) {
 const cleProfil = p => p.id ? "p " + plat(p.nom) : "principal";
 /* Une liste M3U n'a pas de numéros sûrs : on y reconnaît les titres à leur nom. */
 const parNom = s => s.genre === "m3u";
-const cleTV = (t, nomGroupe) => "tv|" + plat(t.nom) + "|" + plat(nomGroupe);
+const cleTV = (t, nomGroupe) => "tv|" + plat(t.reel || t.nom) + "|" + plat(nomGroupe);
 const cleNeutre = (s, t) => !parNom(s) ? cleTitre(t) : t.genre === "tv" ? cleTV(t, t.groupe) : t.genre + "|" + plat(t.brut || t.nom);
 
 const estChaines = g => g.indexOf("c:") === 0;              // l'ordre des chaînes d'une catégorie

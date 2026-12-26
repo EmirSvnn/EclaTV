@@ -80,7 +80,9 @@ function choisitAffiche(t, l, apres) {
 const intros = () => garde.lit("intros", {});
 const introDe = l => l.e && R.intro ? intros()[courante + ":" + l.t.id] : null;
 function passeIntro() {
-  const l = enLecture; if (!l || !l.e) return;
+  const l = enLecture; if (!l) return;
+  const p = passageIci(l); if (p && !(p.p.g === "credits" && l.bas)) { $("passe").hidden = true; return p.fait(); }
+  if (!l.e) return;
   const connue = introDe(l), ici = instant(l);
   l.intro0 = {de: ici, quand: Date.now()}; l.introVue = true; $("passe").hidden = true;
   l.vise = Math.min((l.duree || 1e6) - 5, ici + (connue ? connue.l : R.intro)); envoieSaut(l);
@@ -95,8 +97,13 @@ function apprendIntro(l, v) {
   t[courante + ":" + l.t.id] = {de: Math.round(i.de), l: Math.round(d)}; garde.ecrit("intros", t);
 }
 function guetteIntro(l) {
-  const i = !l.introVue && introDe(l), p = $("passe"), oui = !!i && !l.bas && l.etat === "lecture" && l.place >= i.de - 12 && l.place < i.de + i.l - 4;
-  if (oui === p.hidden) { p.hidden = !oui; if (oui) p.textContent = T("Passer l'intro") + "  ·  OK"; }
+  const q = l.etat === "lecture" ? passageIci(l) : null, pb = $("passe");
+  if (q) {
+    if (R[REGLE_DE[q.p.g]] === "auto" && !l.faits1.has(q.p) && l.vise === undefined && !dialogue && (!q.suite || R.enchaine)) { avis(q.dit); pb.hidden = true; return q.fait(); }
+    const vu = !l.bas; if (vu) { pb.textContent = T(q.texte) + "  ·  OK"; } pb.hidden = !vu; return;
+  }
+  const i = !l.introVue && !(l.passages || []).some(x => x.g === "intro") && introDe(l), p = $("passe"), oui = !!i && !l.bas && l.etat === "lecture" && l.place >= i.de - 12 && l.place < i.de + i.l - 4;
+  if (oui || !p.hidden) { p.hidden = !oui; if (oui) p.textContent = T("Passer l'intro") + "  ·  OK"; }
 }
 
 /* --- Alerte : un match d'une équipe suivie va commencer --- */
@@ -109,13 +116,10 @@ async function guetteMatchs() {
   const x = l.find(y => !y.encore && y.de > n - 60 && y.de <= n + 600 && faites.indexOf(k(y)) < 0 && Sport.suivie(equipes(), y.cotes));
   if (!x) return;
   garde.ecrit("alertes", faites.concat(k(x)).slice(-40));
-  const m = Math.max(0, Math.round((x.de - n) / 60)), b = $("alerte"); b.textContent = "";
-  b.appendChild(el("div", "doux petit", m ? T("Dans {0} min", m) : T("Maintenant"))); b.appendChild(el("b", "coupe", x.nom)); b.appendChild(el("div", "petit coupe", x.chaines[0].c.nom + "   ·   " + T("OK pour regarder")));
-  b.hidden = false; alerteVue = x; b.onclick = ouvreAlerte;
-  clearTimeout(minuteurAlerte); minuteurAlerte = setTimeout(fermeAlerte, 15000);
+  montreAlerte(x.de, x.nom, x.chaines[0].c.nom, () => { quitteTout(); regarde(x.chaines[0].c); });
 }
 function fermeAlerte() { clearTimeout(minuteurAlerte); $("alerte").hidden = true; alerteVue = null; }
-function ouvreAlerte() { const x = alerteVue; fermeAlerte(); if (!x) return; if (enLecture) arrete(); regarde(x.chaines[0].c); }
+function ouvreAlerte() { const x = alerteVue; fermeAlerte(); if (x) x.ouvre(); }
 setInterval(guetteMatchs, 60000);
 
 /* --- Réglages › Sources : la fiche de l'abonnement --- */

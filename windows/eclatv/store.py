@@ -46,6 +46,10 @@ DEFAULTS = {
     "taps": 30,               # deux appuis
     "jump_long": 300,
     "intro_skip": 85,
+    "intro_mode": "auto",     # intro et résumé : « auto », « bouton » ou « non »
+    "credits_mode": "bouton", # générique de fin
+    "remind": 2,              # « Me prévenir » : minutes avant
+    "clean_names": False,
     "countdown": 8,           # secondes avant l'épisode suivant
     "seen_at": 92,            # un titre compte comme vu à partir de ce pourcentage
     "picture": "",            # format de l'image
@@ -189,6 +193,8 @@ class Store:
         self.orders: dict[str, list] = {}     # « idSource:page » → ordre choisi des catégories ou des rangées
         self.followed: dict[str, dict] = {}   # séries suivies : nombre d'épisodes connus, et combien sont nouveaux
         self.teams: list[dict] = []           # équipes suivies : nom, nom complet, sport
+        self.reminders: list[dict] = []       # émissions à annoncer : source, chaîne, titre, début, fin
+        self.rules: list[dict] = []           # émissions enregistrées à chaque diffusion
         self.fixes: dict[str, str] = {}       # titres corrigés à la main
         self.intros: dict[str, list] = {}     # série → [début, durée] de son intro
         self.tracks: dict[str, list] = {}     # langues lues dans chaque vidéo : [quand, sons, sous-titres]
@@ -264,7 +270,7 @@ class Store:
             "favorites": saved.get("favorites", []), "recents": saved.get("recents", []),
             "progress": library.get("progress", {}), "my_list": library.get("my_list", [])})
 
-    SHELF = ("favorites", "recents", "progress", "my_list", "teams", "orders", "followed")
+    SHELF = ("favorites", "recents", "progress", "my_list", "teams", "orders", "followed", "reminders", "rules")
 
     def _open_profile(self) -> None:
         for name, value in self._profile_file(self.profile).items():
@@ -275,6 +281,8 @@ class Store:
         data = data if isinstance(data, dict) else {}
         found = {n: list(data.get(n) or []) for n in ("favorites", "recents", "my_list")}
         found["teams"] = [t for t in data.get("teams", []) if isinstance(t, dict) and t.get("name")]
+        found["reminders"], found["rules"] = ([r for r in data.get(n) or [] if isinstance(r, dict) and {"source", "id", "title"} <= r.keys()]
+                                              for n in ("reminders", "rules"))
         found["progress"] = {k: v for k, v in dict(data.get("progress", {})).items()
                              if isinstance(v, dict) and {"p", "d", "t", "seen"} <= v.keys()}
         found["orders"] = {k: v for k, v in dict(data.get("orders") or {}).items() if isinstance(v, list)}
@@ -469,6 +477,7 @@ class Store:
             self.my_list = [k for k in self.my_list if not gone(k)]
             self.progress, self.orders, self.followed = ({k: v for k, v in table.items() if not gone(k)}
                                                          for table in (self.progress, self.orders, self.followed))
+            self.reminders, self.rules = ([r for r in rows if r["source"] != source_id] for rows in (self.reminders, self.rules))
             profile.hidden = [k for k in profile.hidden if not gone(k)]
             self.save_library()
         self.profile = current

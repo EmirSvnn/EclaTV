@@ -32,8 +32,10 @@
 | **Pour toi** | Des idées d'après ce que tu regardes, des titres similaires et les nouveaux épisodes |
 | **Sauvegarde** | Un fichier protégé par mot de passe, à reprendre sur une télé ou un PC |
 | **Toute la famille** | Un profil chacun, un profil enfant et un code parental |
-| **Plusieurs chaînes à la fois** | Jusqu'à quatre sur le même écran, sur PC |
-| **Passer l'intro** | Tu règles le saut une fois, c'est retenu pour toute la série |
+| **Plusieurs chaînes à la fois** | Jusqu'à quatre sur le même écran, une seule avec le son |
+| **Intro et générique** | Passés tout seuls, quand [TheIntroDB](https://theintrodb.org) connaît la série |
+| **Me prévenir** | EclaTV t'avertit quand l'émission choisie dans le guide commence |
+| **À chaque diffusion** | Une émission enregistrée chaque fois qu'elle passe |
 | **Alerte de match** | Dix minutes avant, pour les équipes que tu suis |
 | **Sous-titres** | Cherchés en ligne, et calés sur une phrase s'ils sont en retard |
 | **Süper Lig** | Le calendrier de la saison, sans les scores |
@@ -57,6 +59,7 @@ Tout est prêt : il n'y a rien à configurer. Ces services limitent le nombre de
 |---|---|
 | [TMDB](https://www.themoviedb.org) | Tendances, genres, acteurs, grandes images |
 | [OMDb](https://www.omdbapi.com) | Notes IMDb et Rotten Tomatoes |
+| [TheIntroDB](https://theintrodb.org) | Moments de l'intro, du résumé et du générique |
 | [football-data.org](https://www.football-data.org) | Scores et classements |
 | [OpenSubtitles](https://www.opensubtitles.com) | Sous-titres en ligne |
 

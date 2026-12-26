@@ -84,6 +84,72 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
 
     void ownSound(boolean on) { ownSound = on; }
 
+    // --- La télé au rythme de l'image ---
+    private volatile int rhythm;                                    // 0 : jamais, 1 : films et séries, 2 : aussi le direct
+    private int changed;                                            // mode demandé à la télé, 0 : le sien
+
+    void rhythm(int mode) { rhythm = mode; }
+
+    private final Runnable calm = new Runnable() {
+        @Override
+        public void run() { ask(0); }
+    };
+
+    private void ask(int mode) {
+        if (changed == mode) return;
+        changed = mode;
+        android.view.WindowManager.LayoutParams now = app.getWindow().getAttributes();
+        now.preferredDisplayModeId = mode;
+        app.getWindow().setAttributes(now);
+    }
+
+    /** Mesure les premières images, sur le fil du lecteur. */
+    private androidx.media3.exoplayer.video.VideoFrameMetadataListener meter(final int wanted) {
+        return new androidx.media3.exoplayer.video.VideoFrameMetadataListener() {
+            private final Beat beat = new Beat();
+            private boolean done;
+
+            @Override
+            public void onVideoFrameAboutToBeRendered(long time, long release, Format format, android.media.MediaFormat media) {
+                if (done) return;
+                final float fps = beat.add(time);
+                if (fps == 0) return;
+                done = true;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() { if (wanted == mine && told) follow(fps); }
+                });
+            }
+        };
+    }
+
+    private void follow(float fps) {
+        android.view.Display screen = app.getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode[] modes = screen.getSupportedModes();
+        float[] rates = new float[modes.length];
+        int[] w = new int[modes.length], h = new int[modes.length];
+        int at = -1;
+        for (int i = 0; i < modes.length; i++) {
+            rates[i] = modes[i].getRefreshRate();
+            w[i] = modes[i].getPhysicalWidth();
+            h[i] = modes[i].getPhysicalHeight();
+            if (modes[i].getModeId() == screen.getMode().getModeId()) at = i;
+        }
+        beatNow = fps;
+        int best = Beat.pick(fps, at, rates, w, h);
+        if (best < 0) ask(0);
+        if (best < 0 || best == at) return;
+        ask(modes[best].getModeId());
+        final int now = mine;                                       // la télé devient noire un instant : la vidéo l'attend
+        exo.setPlayWhenReady(false);
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() { if (exo != null && now == mine && told && !wantPause) exo.setPlayWhenReady(true); }
+        }, 1800);
+    }
+
+    private float beatNow;
+
     // --- Commandes ---
     @Override
     public void play(final String address, final String who, final long from, final boolean direct) {
@@ -222,6 +288,8 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
     private void halt() {
         main.removeCallbacks(clock);
         main.removeCallbacks(blind);
+        main.removeCallbacks(calm);
+        main.postDelayed(calm, 3000);                               // un changement de chaîne garde le mode en cours
         voices.release();
         if (exo != null) {
             exo.stop();
@@ -262,6 +330,16 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
         boolean own = ownSound || forced;
         if (exo == null || own != builtOwn) build(own);
         exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
+        main.removeCallbacks(calm);
+        beatNow = 0;
+        if (rhythm > (live ? 1 : 0)) exo.setVideoFrameMetadataListener(meter(wanted));
+        else {
+            exo.setVideoFrameMetadataListener(new androidx.media3.exoplayer.video.VideoFrameMetadataListener() {
+                @Override
+                public void onVideoFrameAboutToBeRendered(long time, long release, Format format, android.media.MediaFormat media) { }
+            });
+            ask(0);
+        }
         exo.setPlayWhenReady(!wantPause);
         MediaSource source = source();
         if (start > 0 && !live) exo.setMediaSource(source, start);
@@ -270,13 +348,15 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
         video.setKeepScreenOn(true);
     }
 
-    private MediaSource source() {
+    private MediaSource source() { return source(app, url, agent, live, hls, new Links()); }
+
+    static MediaSource source(Context app, String url, String agent, boolean live, boolean hls, TransferListener links) {
         Uri address = url.startsWith("/") ? Uri.fromFile(new java.io.File(url)) : Uri.parse(url);
         MediaItem item = MediaItem.fromUri(address);
         int kind = Util.inferContentType(address);
         if (kind == C.CONTENT_TYPE_RTSP) return new RtspMediaSource.Factory().createMediaSource(item);
         DataSource.Factory data = new DefaultDataSource.Factory(app, new DefaultHttpDataSource.Factory().setUserAgent(agent)
-                .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15000).setReadTimeoutMs(20000).setTransferListener(new Links()));
+                .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15000).setReadTimeoutMs(20000).setTransferListener(links));
         if (hls || kind == C.CONTENT_TYPE_HLS)
             return new HlsMediaSource.Factory(data).setExtractorFactory(new DefaultHlsExtractorFactory(TS, true)).createMediaSource(item);
         int flags = live ? TS : TS | DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS;
@@ -485,6 +565,7 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
                 .append("  par ").append(imageDecoder.isEmpty() ? "aucun décodeur" : imageDecoder).append(seen ? "" : "  (rien d'affiché)");
         if (sound != null) all.append("\nSon : ").append(name(sound)).append("  ").append(Math.max(0, sound.channelCount)).append(" voies  par ")
                 .append(soundDecoder.isEmpty() ? exo.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO) ? "la télé (son envoyé tel quel)" : "aucun décodeur" : soundDecoder);
+        if (beatNow > 0) all.append("\nRythme : ").append(Math.round(beatNow * 1000) / 1000f).append(" i/s, télé à ").append(Math.round(app.getWindowManager().getDefaultDisplay().getMode().getRefreshRate() * 100) / 100f).append(" Hz");
         DecoderCounters count = exo.getVideoDecoderCounters();
         if (count != null) all.append("\nImages perdues : ").append(count.droppedBufferCount);
         return all.toString();

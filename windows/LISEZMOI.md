@@ -1,4 +1,4 @@
-# EclaTV 1.0.1 (anciennement Mirador)
+# EclaTV 1.0.2 (anciennement Mirador)
 
 Lecteur de chaînes, films et séries pour Windows. EclaTV ne fournit aucune chaîne : ajoute tes propres sources.
 
@@ -10,6 +10,16 @@ Pour avoir une icône EclaTV sur ton Bureau, lance ensuite **Mettre sur le Burea
 
 Il faut Python 3.10 ou plus récent et VLC, tous deux en 64 bits.
 Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte affiché.
+
+## Nouveautés de la 1.0.2
+
+- **Intro et générique** : EclaTV passe tout seul l'intro et le résumé, et propose l'épisode suivant dès le générique, quand la base gratuite TheIntroDB connaît la série (télé et PC)
+- **Image plus fluide** : la télé se met au rythme des films, à 24, 25 ou 50 Hz. L'écran devient noir une ou deux secondes au début ; ça se coupe dans Réglages › Lecture (télé)
+- **Me prévenir** : dans le guide, ouvre une émission à venir et EclaTV te prévient quand elle commence (télé et PC)
+- **Multi-écran** : jusqu'à quatre chaînes ensemble, maintenant aussi sur la télé
+- **Enregistrer à chaque diffusion** : une émission du guide est enregistrée chaque fois qu'elle passe sur la chaîne (télé et PC)
+- **Boutons de la télécommande** : choisis ce que font les boutons de couleur, ou une autre touche (télé)
+- **Noms plus propres** : un réglage enlève les décorations des noms, et on peut renommer une chaîne ou une catégorie (télé et PC)
 
 ## Nouveautés de la 1.0.1
 
@@ -195,7 +205,7 @@ Garde le dossier Vidéos\Mirador : tes anciennes vidéos y restent, et EclaTV le
 
 ## Où sont mes données ?
 Dans `%APPDATA%\EclaTV`, chiffrées par ta session Windows (sauf le guide TV et les fiches TMDB déjà vues). Rien n'est envoyé ailleurs qu'à ton
-fournisseur, aux sites qui hébergent les images de ta liste, à TMDB, à OMDb,
+fournisseur, aux sites qui hébergent les images de ta liste, à TMDB, à OMDb, à TheIntroDB (numéro du titre, de l'épisode et durée, à couper dans Réglages › Films et séries),
 à GitHub pour les mises à jour, à football-data.org pour le calendrier du football, à OpenSubtitles quand tu cherches des sous-titres, et à
 epgshare01.online, epg.pw et iptv-epg.org pour les guides de secours (leurs fichiers sont téléchargés, tes chaînes ne
 leur sont pas envoyées ; à couper dans Réglages › Guide TV). Le direct gardé pour la pause est dans
@@ -205,7 +215,7 @@ leur sont pas envoyées ; à couper dans Réglages › Guide TV). Le direct gard
 - Le replay dépend de ton fournisseur : il faut qu'il garde les émissions et qu'il l'annonce.
 - Avec des codes Xtream, on se déplace dans un replay à la minute près.
 - La note IMDb s'affiche sur la fiche. Sur les affiches, c'est la note donnée par ta source.
-- « Passer l'intro » avance de 85 secondes : l'application ne détecte pas l'intro elle-même.
+- Quand TheIntroDB ne connaît pas une série, « Passer l'intro » avance de 85 secondes, puis retient ta correction.
 - Si le certificat d'un serveur est invalide, tu peux accepter de charger sa liste, mais VLC peut
   refuser de lire ses flux HTTPS.
 

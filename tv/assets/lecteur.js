@@ -35,7 +35,7 @@ function lance(l) {
   document.body.classList.add("video"); $("lecteur").hidden = false;
   if (l.live) { l.programmes = []; programmes(l.t).then(p => { if (enLecture === l) { l.programmes = p.filter(x => x.a > Date.now() / 1000).slice(0, 3); dessineLecteur(); } }); }
   else sousGardes(l);
-  Natif.moteur(R.lecteur === "ancien" ? "ancien" : "media3", R.sonDecode === "eclatv"); Natif.image(l.format); Natif.voix(R.voix);
+  Natif.moteur(R.lecteur === "ancien" ? "ancien" : "media3", R.sonDecode === "eclatv"); Natif.image(l.format); Natif.voix(R.voix); Natif.rythme(R.rythme);
   demarre();
 }
 function libere(l) { $("passe").hidden = true; if (l.garde) { Natif.finGarde(); l.garde = null; } $("soustitre").textContent = ""; }
@@ -214,7 +214,7 @@ function dessineLecteur(forcer) {
   if (l.live) liste.push([favoris[cleTitre(l.t)] ? "Favori ★" : "Favori ☆", () => { favori(l.t); dessineLecteur(true); }]);
   if (l.live && !l.garde && chaineAvant && chaineAvant.ici === courante) liste.push(["Chaîne d'avant", revientChaine]);
   if (l.live && versions(l.t).length > 1) liste.push([qualite(l.v.nom).nom, () => choix("Qualité", l.t.versions.map(v => [v.nom, () => direct(l.t, v, l.rangs)]), l.t.versions.indexOf(l.v))]);
-  if (l.e && l.place < 600 && R.intro) liste.push(["Passer l'intro", passeIntro]);
+  if (l.e && l.place < 600 && R.intro && !(l.passages || []).some(x => x.g === "intro")) liste.push(["Passer l'intro", passeIntro]);
   if (son.length > 1) liste.push(["Son", () => choix("Langue du son", son.map((x, i) => [langue(x, i), () => { Natif.piste(x.numero, "son"); son.forEach(y => { y.choisie = y === x; }); }]))]);
   liste.push([R.voix ? "Voix claires ✓" : "Voix claires", () => { regleVoix(R.voix ? 0 : 1); dessineLecteur(true); }]);
   if (txt.length || l.cle) liste.push(["Sous-titres", () => menuSous(l, txt)]);
@@ -239,7 +239,7 @@ function menuPlus() {
   const l = enLecture;
   choix(l.nom, [["Image", () => { const k = Object.keys(FORMATS); l.format = k[(k.indexOf(l.format) + 1) % k.length]; Natif.image(l.format); }, T(FORMATS[l.format])], ["Arrêt automatique", () => choix("Arrêt automatique", [0, 30, 60, 90, 120].map(m => [m ? T("Dans {0} minutes", m) : "Désactivé", () => { dormir = m ? Date.now() + m * 60000 : 0; }])), dormir ? heure(dormir / 1000) : ""],
     ["Voix claires", () => choix("Voix claires", VOIX.map(x => [x[1], () => { regleVoix(x[0]); if (enLecture === l) dessineLecteur(true); }]), R.voix), T(VOIX[R.voix][1])],
-    ["Voyant de connexion", () => { if ($("voyant").hidden) mesure(true); else $("voyant").hidden = true; }]].concat(l.live ? [["Programmes de la chaîne", () => carteChaine(l.t)]] : []).concat([["Infos techniques", () => choix("Infos techniques", [["Fermer", () => {}]], 0, Natif.faits())]]).concat(l.video ? [] : [["Ouvrir dans VLC", versVLC]]).concat([["Arrêter la lecture", arrete]]));
+    ["Voyant de connexion", () => { if ($("voyant").hidden) mesure(true); else $("voyant").hidden = true; }]].concat(l.live ? [["Programmes de la chaîne", () => carteChaine(l.t)], ["Multi-écran", () => ouvreMulti(l.t, l.rangs)]] : []).concat([["Infos techniques", () => choix("Infos techniques", [["Fermer", () => {}]], 0, Natif.faits())]]).concat(l.video ? [] : [["Ouvrir dans VLC", versVLC]]).concat([["Arrêter la lecture", arrete]]));
 }
 const VOIX = [[0, "Désactivé"], [1, "Normal"], [2, "Fort"]];
 function regleVoix(n) { R.voix = n; garde.ecrit("reglages", R); Natif.voix(n); }
@@ -344,6 +344,7 @@ function evenementLecteur(nom, d) {
     if (d.duree !== undefined) { if (!l.replay) l.duree = d.duree; l.pistes = d.pistes || []; }
     const debut = l.etat === "ouverture";
     l.etat = "lecture"; l.attente = false; choisitVoulue(l);
+    if (debut && !l.passages) chargePassages(l);
     if (l.enLigne) { l.enLigne = false; chercheSous(); }
     if (l.garde) { l.garde.etat = "lecture"; l.garde.depuis = Date.now(); }
     if (debut) { l.quand = Date.now(); if (R.voyant !== "jamais" && !l.mesure) { l.mesure = true; mesure(); } setTimeout(() => { if (enLecture === l && l.etat === "lecture") examine(l); }, 2500); }
@@ -358,7 +359,7 @@ function evenementLecteur(nom, d) {
     if (Date.now() - (l.quand || 0) > 20000) { if (l.live) l.essai = 0; l.vusEssais = 0; }      // tient bien : une coupure aura de nouveau tous ses essais
     if (l.live && l.programmes && l.programmes[0] && l.programmes[0].a * 1000 < Date.now()) { l.programmes.shift(); if (l.bas) dessineLecteur(); }
     if (Date.now() - (l.garde1 || 0) > 15000) { l.garde1 = Date.now(); memorise(); }
-    if (l.e) guetteIntro(l);
+    if (l.e || (l.passages || []).length) guetteIntro(l);
     avancement();
   } else if (nom === "erreur") {
     if (l.replay && l.place > l.base + 10 && (l.vusEssais || 0) < 3) { l.vusEssais = (l.vusEssais || 0) + 1; return joueReplay(l.replay.t, l.replay.v, l.replay.p, l.place); }

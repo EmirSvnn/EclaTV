@@ -46,8 +46,8 @@ class Channel:
     number: int = 0
     source_name: str = ""          # nom d'origine, si l'utilisateur a renommé la chaîne
 
-    def to_dict(self) -> dict:
-        return asdict(self)
+    def to_dict(self) -> dict:     # « asdict » est dix fois plus lent, et il y a des dizaines de milliers de chaînes
+        return {name: getattr(self, name) for name in self.__slots__}
 
 
 @dataclass(slots=True)

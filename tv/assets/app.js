@@ -11,7 +11,7 @@ const ICONES = {
   source: '<path d="M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3"/>',
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
-const DEFAUTS = {sautUn: 10, sautDeux: 30, langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
+const DEFAUTS = {passIntro: "auto", passFin: "bouton", rythme: 1, rappel: 2, propre: false, sautUn: 10, sautDeux: 30, langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
   saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
 const R = Object.assign({}, DEFAUTS, garde.lit("reglages", {}));
 if (!garde.lit("graphite", false)) { if (R.ambiance === "eclat") { R.ambiance = "graphite"; garde.ecrit("reglages", R); } garde.ecrit("graphite", true); }      // devient l'ambiance d'origine, une seule fois
@@ -142,7 +142,7 @@ function suitListes(x, id) { x.neuve = genre => { if (S !== x) return; delete vi
 /* Tout ce qui dépend de la source ou du profil est recalculé. */
 let visibles = {}, air = {};
 const memoire = {};
-function oublie() { visibles = {}; air = {}; Object.keys(memoire).forEach(k => delete memoire[k]); guides.clear(); rayons = {}; rencontres = null; }
+function oublie() { nomsChoisis = null; visibles = {}; air = {}; Object.keys(memoire).forEach(k => delete memoire[k]); guides.clear(); rayons = {}; rencontres = null; }
 
 /* --- Ce que le profil peut voir --- */
 const verrous = () => garde.lit("verrous:" + courante, {});
@@ -154,7 +154,7 @@ function interdit(genre, g) {
 const nomsGroupes = {}, laMarque = t => t.marque = t.marque || marques(t.brut || t.nom, nomsGroupes[t.genre + t.groupe] || (S && S.s.genre === "m3u" ? t.groupe : ""));
 function groupes(genre) {
   const k = "g:" + genre;
-  return visibles[k] = visibles[k] || S.groupes(genre).then(g => { g.forEach(x => { nomsGroupes[genre + x.id] = x.nom; }); const l = arrange(g.filter(x => !interdit(genre, x)), ordres[genre], x => x.id); l.tous = l.length === g.length; return l; }, e => { delete visibles[k]; throw e; });
+  return visibles[k] = visibles[k] || S.groupes(genre).then(g => { g.forEach(x => { nomsGroupes[genre + x.id] = x.nom; }); const l = arrange(g.filter(x => !interdit(genre, x)).map(x => Object.assign({}, x, {nom: nommeCat(genre, x), reel: x.nom})), ordres[genre], x => x.id); l.tous = l.length === g.length; return l; }, e => { delete visibles[k]; throw e; });
 }
 async function tout(genre) {
   const k = "t:" + genre;
@@ -168,14 +168,14 @@ async function tout(genre) {
 /* Lignes de chaînes, et la ligne à laquelle appartient chaque numéro. */
 async function lignesTV() {
   return visibles.lignes = visibles.lignes || (async () => {
-    let l = ordonne(range1(await tout("tv"))); const m = new Map();
+    let l = ordonne(await range1(await tout("tv"))); const m = new Map();
     if (R.ordre === "source" && ordres.tv) { const rang = new Map((await groupes("tv")).map((g, i) => [g.id, i])); l = l.slice().sort((a, b) => rang.get(a.groupe) - rang.get(b.groupe)); }
     if (Object.keys(ordres).some(k => k.indexOf("c:") === 0)) await groupes("tv").catch(() => []);      // rangées par nom de catégorie
     l = rangeChaines(l); l.forEach(t => (t.versions || [t]).forEach(v => m.set(v.id, t)));
     return {liste: l, par: m};
   })().catch(e => { delete visibles.lignes; throw e; });
 }
-const range1 = l => R.regroupe ? regroupe(l) : l.map(c => Object.assign({versions: [c]}, c));
+const range1 = async l => { l = R.regroupe ? await regroupe(l) : l.map(c => Object.assign({versions: [c]}, c)); await parLots(l, nommeChaine); return l; };
 const ordonne = l => R.ordre === "nom" ? l.slice().sort((a, b) => a.nom.localeCompare(b.nom)) : R.ordre === "numero" ? l.slice().sort((a, b) => (a.numero || 1e6) - (b.numero || 1e6)) : l;
 
 /* --- Boîtes --- */
@@ -294,17 +294,21 @@ function retour() {
   choix("Quitter EclaTV ?", [["Rester", () => {}], ["Changer de profil", quiRegarde], ["Quitter", () => Natif.quitter()]].filter(x => x[1] !== quiRegarde || profils.length > 1));
 }
 function touche(t) {
-  if (/^\d$/.test(t)) { if (!dialogue) chiffre(t); return; }
+  if (apprend) return apprend(t);
+  if (/^\d$/.test(t)) { if (!dialogue && !multi) chiffre(t); return; }
   if (chiffres && t === "ok") return ouvreNumero();
   if (chiffres && t === "retour") { chiffres = ""; clearTimeout(minuteurChiffres); boiteNumero().hidden = true; return; }
   if (alerteVue && !dialogue) { if (t === "ok") return ouvreAlerte(); if (t === "retour") return fermeAlerte(); }
-  if (t === "avant") { if (!dialogue) revientChaine(); return; }
+  if (t === "avant") { if (!dialogue && !multi) revientChaine(); return; }
   if (dialogue) {
     if (t === "retour") return dialogue.retour ? dialogue.retour() : dialogue.ferme();
     if (t === "ok") { if (zone.ok && zone.objet !== undefined) zone.ok(zone.objet); return; }
     zone.bouge(t);
     return;
   }
+  const a1 = actionDe(t); if (a1) return a1[2]();
+  if (/^(k\d+|rouge|vert|jaune|bleu|guide)$/.test(t)) return;
+  if (multi) return toucheMulti(t);
   if (enLecture) return toucheLecteur(t);
   if (t === "retour") return retour();
   if (t === "ok") { if (zone.ok && zone.objet !== undefined) zone.ok(zone.objet); return; }
@@ -333,6 +337,7 @@ function evenement(nom, d) {
   if (nom === "format") return formatRecu(d);
   if (["synchro", "synchroRecue", "appareils", "relie", "sauvegarde"].indexOf(nom) >= 0) return partageRecu(nom, d);
   if (nom === "voyant") return montreVoyant(d);
-  if (nom === "cache") { if (enLecture) arrete(); return; }
+  if (nom === "mosaique") return multiRecu(d);
+  if (nom === "cache") { quitteTout(); return; }
   evenementLecteur(nom, d);
 }

@@ -15,6 +15,17 @@ const memo = {
   },
   async lit(k) { const b = await this.ouvre(); return b && new Promise(r => { const q = b.transaction("r").objectStore("r").get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); },
   async ecrit(k, v) { const b = await this.ouvre(); if (b) try { b.transaction("r", "readwrite").objectStore("r").put(v, k); } catch (e) { /* mémoire pleine */ } },
+  /* Une longue liste est coupée en morceaux : relue d'un bloc, elle figerait la télé. Le numéro « v » dit s'ils vont ensemble. */
+  async ecritListe(k, tete, l) {
+    const v = Date.now(), P = 3000, n = Math.ceil(l.length / P);
+    for (let i = 0; i < n; i++) { await this.ecrit(k + " #" + i, {v, l: l.slice(i * P, (i + 1) * P)}); await new Promise(r => setTimeout(r, 30)); }
+    return this.ecrit(k, Object.assign({v, n}, tete));
+  },
+  async litListe(k) {
+    const m = await this.lit(k); if (!m || m.l) return m;
+    const p = await Promise.all(Array.from({length: m.n}, (_, i) => this.lit(k + " #" + i)));
+    return p.every(x => x && x.v === m.v) ? {quand: m.quand, pour: m.pour, l: [].concat(...p.map(x => x.l))} : null;
+  },
   async oublie(debut) { const b = await this.ouvre(); if (b) b.transaction("r", "readwrite").objectStore("r").delete(IDBKeyRange.bound(debut, debut + "\uffff")); },
   async vide() { const b = await this.ouvre(); if (b) b.transaction("r", "readwrite").objectStore("r").clear(); },
   async garde(k, jours, demande) {
@@ -61,7 +72,7 @@ const Fiches = {
     const ba = ((x.videos || {}).results || []).filter(v => v.site === "YouTube" && v.type === "Trailer").sort((a, b) => (a.iso_639_1 !== langueApp) - (b.iso_639_1 !== langueApp))[0];
     const logos = ((x.images || {}).logos || []).filter(l => /\.png$/.test(l.file_path)), logo1 = logos.find(l => l.iso_639_1 === langueApp) || logos.find(l => l.iso_639_1 === "en");
     const pays = {fr: "FR", en: "US", tr: "TR"}[langueApp], ages = ((x.release_dates || x.content_ratings || {}).results || []).find(r => r.iso_3166_1 === pays) || {}, age = ages.rating || ((ages.release_dates || []).find(r => r.certification) || {}).certification || "";
-    const i = {saga: (x.belongs_to_collection || {}).id || 0, affiches: ((x.images || {}).posters || []).sort((a, b) => (b.iso_639_1 === langueApp) - (a.iso_639_1 === langueApp)).slice(0, 24).map(p => IMG + "w342" + p.file_path), logo: logo1 ? IMG + "w500" + logo1.file_path : "", age: age === "U" || age === "TP" ? T("Tous publics") : /^\d+$/.test(age) ? "-" + age : age, tmdb: id, imdb: x.imdb_id || (x.external_ids || {}).imdb_id || "", nom: x.title || x.name || "", an: +String(x.release_date || x.first_air_date || "").slice(0, 4) || 0,
+    const i = {saga: (x.belongs_to_collection || {}).id || 0, affiches: ((x.images || {}).posters || []).sort((a, b) => (b.iso_639_1 === langueApp) - (a.iso_639_1 === langueApp)).slice(0, 24).map(p => IMG + "w342" + p.file_path), logo: logo1 ? IMG + "w500" + logo1.file_path : "", age: age === "U" || age === "TP" ? T("Tous publics") : /^\d+$/.test(age) ? "-" + age : age, tmdb: id, tvdb: (x.external_ids || {}).tvdb_id || 0, imdb: x.imdb_id || (x.external_ids || {}).imdb_id || "", nom: x.title || x.name || "", an: +String(x.release_date || x.first_air_date || "").slice(0, 4) || 0,
       resume: x.overview || "", genres: (x.genres || []).map(g => g.name).join(", "), minutes: x.runtime || 0, note: x.vote_average || 0, realisateur: faits.join(", "),
       image: x.poster_path ? IMG + "w342" + x.poster_path : "", fond: x.backdrop_path ? IMG + "w1280" + x.backdrop_path : "", ba: ba ? ba.key : "",
       acteurs: (c.cast || []).slice(0, 14).map(p => ({genre: "acteur", id: p.id, nom: p.name || "", role: p.character || "", image: p.profile_path ? IMG + "w185" + p.profile_path : ""}))};

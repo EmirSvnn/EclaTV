@@ -154,6 +154,10 @@ class Grid(QAbstractScrollArea):
                     p.setPen(Qt.PenStyle.NoPen)
                     p.setBrush(QColor(CORAL))
                     p.drawEllipse(box.right() - 15, box.top() + 7, 8, 8)
+                if programme.start > now and self.window.reminder_of(channel, programme):
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor(MINT))
+                    p.drawEllipse(box.right() - 15, box.bottom() - 15, 8, 8)
                 inside = QRect(max(box.left(), LEFT) + 8, box.top() + 7, 0, 20)
                 inside.setRight(box.right() - 6)
                 if inside.width() < 14:
@@ -332,9 +336,9 @@ class GuidePanel(QWidget):
 
 
 class ProgrammeCard(QDialog):
-    """Détail d'une émission. « action » vaut "direct", "replay", "enregistrer", "annuler" ou "copier"."""
+    """Détail d'une émission. « action » vaut "direct", "replay", "enregistrer", "annuler", "copier", "rappel" ou "regle"."""
 
-    def __init__(self, parent, channel, programme, planned=None, copied=False):
+    def __init__(self, parent, channel, programme, planned=None, copied=False, reminded=False, ruled=False):
         super().__init__(parent)
         self.action = ""
         self.setWindowTitle(channel.name)
@@ -354,6 +358,16 @@ class ProgrammeCard(QDialog):
         layout.setSpacing(12)
         for widget in (title, when, body):
             layout.addWidget(widget)
+        later = QHBoxLayout()
+        later.setSpacing(8)
+        if programme.stop > now:
+            for label, action in (*([(tr("Ne plus me prévenir") if reminded else tr("Me prévenir"), "rappel")] if programme.start > now else []),
+                                  (tr("Ne plus enregistrer à chaque fois") if ruled else tr("Enregistrer à chaque diffusion"), "regle")):
+                button = QPushButton(label, autoDefault=False)
+                button.clicked.connect(lambda _=False, a=action: self._choose(a))
+                later.addWidget(button)
+            later.addStretch()
+            layout.addLayout(later)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addStretch()

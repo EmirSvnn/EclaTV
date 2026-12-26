@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
     private Recorder recorder;
     private Updater updater;
     private Link link;
+    private Mosaic mosaic;
+    private volatile String keys = "";                 // touches choisies dans les Réglages : « 131,132 », ou « * » pour les découvrir
     private volatile byte[] backup;                    // fichier reçu du téléphone, en attente du mot de passe
     private int spoken = -1;
     private boolean longPress, okDown;
@@ -56,6 +58,7 @@ public class MainActivity extends Activity {
         root.addView(video, new FrameLayout.LayoutParams(-1, -1, 17));
         player = modern = new MediaPlayer3(this, video, root);
         ancient = new OldPlayer(this, video, root);
+        mosaic = new Mosaic(this, root, video);
         guide = new Guide(this);
         recorder = new Recorder(this);
         updater = new Updater(this);
@@ -117,6 +120,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         String name = name(event.getKeyCode());
+        if (name == null && wanted(event.getKeyCode())) name = "k" + event.getKeyCode();
         if (name == null || page == null) return super.dispatchKeyEvent(event);
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (name.equals("ok")) {                      // un appui long sur OK a son propre rôle
@@ -134,6 +138,15 @@ public class MainActivity extends Activity {
         }
         if (down) press(name);
         return true;
+    }
+
+    /** Les touches qu'EclaTV ne connaît pas restent à la télé, sauf celles que l'utilisateur a choisies. */
+    private boolean wanted(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_UNKNOWN: case KeyEvent.KEYCODE_HOME: case KeyEvent.KEYCODE_POWER: case KeyEvent.KEYCODE_SLEEP: case KeyEvent.KEYCODE_WAKEUP:
+            case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_VOLUME_DOWN: case KeyEvent.KEYCODE_VOLUME_MUTE: case KeyEvent.KEYCODE_MUTE: return false;
+            default: return keys.equals("*") || ("," + keys + ",").contains("," + code + ",");
+        }
     }
 
     private void press(String name) {
@@ -167,6 +180,11 @@ public class MainActivity extends Activity {
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_INFO: return "menu";
             case KeyEvent.KEYCODE_LAST_CHANNEL: return "avant";
+            case KeyEvent.KEYCODE_PROG_RED: return "rouge";
+            case KeyEvent.KEYCODE_PROG_GREEN: return "vert";
+            case KeyEvent.KEYCODE_PROG_YELLOW: return "jaune";
+            case KeyEvent.KEYCODE_PROG_BLUE: return "bleu";
+            case KeyEvent.KEYCODE_GUIDE: return "guide";
             default:
                 if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) return String.valueOf(code - KeyEvent.KEYCODE_0);
                 if (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9) return String.valueOf(code - KeyEvent.KEYCODE_NUMPAD_0);
@@ -202,6 +220,7 @@ public class MainActivity extends Activity {
         super.onStop();
         recorder.release();
         player.stop();                                 // rend la connexion de l'abonnement
+        mosaic.close();
         closePhone();
         link.wake(false);
         if (page != null) {
@@ -279,6 +298,35 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void arreter() { player.stop(); }
+
+        /** La télé change de fréquence pour suivre l'image : 0 jamais, 1 films, 2 tout. */
+        @JavascriptInterface
+        public void rythme(int mode) { modern.rhythm(mode); }
+
+        @JavascriptInterface
+        public void multiLit(int at, String url, String agent, int turn) {
+            player.stop();
+            player.settle();
+            mosaic.play(at, url, agent, turn);
+        }
+
+        @JavascriptInterface
+        public void multiPlace(int at, double x, double y, double w, double h) { mosaic.put(at, x, y, w, h); }
+
+        @JavascriptInterface
+        public void multiSon(int at) { mosaic.sound(at); }
+
+        @JavascriptInterface
+        public void multiArrete(int at) { mosaic.stop(at); }
+
+        @JavascriptInterface
+        public void multiFin() { mosaic.close(); }
+
+        @JavascriptInterface
+        public void touches(String codes) { keys = codes; }
+
+        @JavascriptInterface
+        public String nomTouche(int code) { return KeyEvent.keyCodeToString(code).replace("KEYCODE_", "").replace('_', ' '); }
 
         /** « media3 » ou « ancien » ; « own » : le son est toujours décodé par EclaTV. */
         @JavascriptInterface

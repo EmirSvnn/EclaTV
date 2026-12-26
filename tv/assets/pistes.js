@@ -10,7 +10,7 @@ function retientPistes(x, f) {
   const c = Object.keys(pistesVues); if (c.length > 900) c.sort((a, b) => pistesVues[a][0] - pistesVues[b][0]).slice(0, 200).forEach(k => delete pistesVues[k]);
   garde.ecrit("pistes", pistesVues);
 }
-const abonnementPris = () => !!(S && S.connexions && (enLecture && !enLecture.video ? 1 : 0) + videos.filter(v => v.etat === "actif").length >= S.connexions);
+const abonnementPris = () => !!(S && S.connexions && (multi ? multi.cases.length : 0) + (enLecture && !enLecture.video ? 1 : 0) + videos.filter(v => v.etat === "actif").length >= S.connexions);
 /* Le début d'une seule vidéo. Rien si elle ne répond pas. */
 async function litPistes(x, encore1) {
   const k = x.urls && x.urls[0], v = pistesVues[clePistes(x)]; if (!k) return null;

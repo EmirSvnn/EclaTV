@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 import zlib
 from pathlib import Path
+from functools import lru_cache
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 from eclatv.i18n import tr
@@ -41,6 +42,7 @@ class BadCertificate(SourceError):
 
 # --- Réseau ---------------------------------------------------------------
 
+@lru_cache(2)
 def _context(allow_bad_certificate: bool) -> ssl.SSLContext:
     context = ssl.create_default_context()
     if allow_bad_certificate:

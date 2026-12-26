@@ -17,7 +17,7 @@ async function majGuide(force) {
   const secours = pays ? ["https://epgshare01.online/epgshare01/epg_ripper_" + ({GB: "UK1", US: "US2", CA: "CA2"}[pays] || pays + "1") + ".xml.gz", "https://epg.pw/xmltv/epg_" + pays + ".xml.gz", "https://iptv-epg.org/files/epg-" + pays.toLowerCase() + ".xml"] : [];
   let l; try { l = await tout("tv"); } catch (e) { return; }
   if (c !== courante) return;
-  const g = {}; (await groupes("tv")).forEach(x => { g[x.id] = x.nom; });
+  const g = {}; (await groupes("tv")).forEach(x => { g[x.id] = x.reel || x.nom; });
   const own = R.lienGuide ? [R.lienGuide] : S.adressesGuide();
   if (!l.length || !own.length && !secours.length) return;
   guideEnCours = true;
@@ -32,6 +32,7 @@ function guideRecu(d) {
   if (d.source !== courante) return;
   guides.clear(); rencontres = null;
   if (guideForce) avis(d.total > 0 ? "Guide à jour" : d.erreur);
+  setTimeout(suitRegles, 4000);
   rafraichitAir().then(() => { if (!enLecture && !dialogue && (ecran.nom === "guide" || ecran.nom === "sport" && !ecran.occupe)) va(ecran.nom); });
 }
 async function rafraichitAir() {
@@ -73,6 +74,8 @@ function carte(t, p) {
   if (p.de <= n && p.a > n) l.push(["Regarder", () => regarde(t)]);
   if (v) l.push([p.a > n ? "Revoir depuis le début" : "Revoir", () => joueReplay(t, v, p, 0)]);
   if (p.a > n) l.push([p.de > n ? "Programmer l'enregistrement" : "Enregistrer jusqu'à la fin", () => enregistre(t, p.nom, p.de - 60, p.a + 300)]);
+  if (p.a > n) { const r = regleDe(t, p); l.push(r ? ["Ne plus enregistrer à chaque fois", () => oublieRegle(r)] : ["Enregistrer à chaque diffusion", () => chaqueFois(t, p)]); }
+  if (p.de > n) l.push([aRappel(t, p) ? "Ne plus me prévenir" : "Me prévenir", () => rappelle(t, p)]);
   if (p.de > n) l.push(["Regarder la chaîne maintenant", () => regarde(t)]);
   l.push(["Fermer", () => {}]);
   choix(p.nom, l, 0, t.nom + "  ·  " + jourDe(p.de) + ", " + heure(p.de) + " – " + heure(p.a) + (p.resume ? ".  " + p.resume.replace(/\s+/g, " ").slice(0, 330) : ""));
@@ -114,7 +117,7 @@ async function ecranGuide(mien) {
   function dessine() {
     haut = Math.max(0, Math.min(haut, i), i - N + 1); if (i < haut) haut = i;
     cadre.textContent = "";
-    const X = s => 14.5 + (s - t0) / 3600 * HEURE, fin = t0 + LARGE / HEURE * 3600, n = Date.now() / 1000;
+    const X = s => 14.5 + (s - t0) / 3600 * HEURE, fin = t0 + LARGE / HEURE * 3600, n = Date.now() / 1000, notes = rappels(), prevus = videos.filter(v => v.etat === "prevu" || v.etat === "actif");
     cadre.appendChild(place(el("div", "jour doux", jourDe(t0).replace(/^./, c => c.toUpperCase())), 0, 0, 14, 2));
     for (let s = t0; s < fin - 600; s += 1800) cadre.appendChild(place(el("div", "doux", heure(s)), X(s), 0, 8, 2));
     l.slice(haut, haut + N).forEach((t, k) => {
@@ -123,7 +126,7 @@ async function ecranGuide(mien) {
       if (!p.length) cadre.appendChild(place(el("div", "case vide1" + (haut + k === i ? " choisi" : ""), donnees.has(t.id) ? "Pas de programme" : "…"), 14.5, y, LARGE - .3, H - .4));
       p.forEach(x => {
         const a = Math.max(t0, x.de), b = Math.min(fin, x.a), e = place(el("div", "case prog1" + (haut + k === i && x.de <= moment && x.a > moment ? " choisi" : "") + (x.a < n ? " passe" : x.de <= n ? " direct1" : "")), X(a), y, Math.max(.6, (b - a) / 3600 * HEURE - .3), H - .4);
-        e.appendChild(el("div", "coupe", x.nom)); e.appendChild(el("div", "coupe doux petit", heure(x.de))); e.onclick = () => { i = haut + k; moment = Math.max(x.de, t0) + 1; vise(grille); dessine(); carte(t, x); };
+        e.appendChild(el("div", "coupe", x.nom)); e.appendChild(el("div", "coupe doux petit", heure(x.de) + (prevus.some(v => v.chaine && Math.abs(v.de + 60 - x.de) < 90 && versions(t).some(y => y.id === v.chaine)) ? "  ·  ● " + T("Enr.") : "") + (notes.some(memeEmission(t, x)) ? "  ·  " + T("Rappel") : ""))); e.onclick = () => { i = haut + k; moment = Math.max(x.de, t0) + 1; vise(grille); dessine(); carte(t, x); };
         cadre.appendChild(e);
       });
     });
@@ -263,10 +266,14 @@ async function lance1(v) {                       // démarre vraiment l'écritur
   } catch (e) { v.etat = "arrete"; v.erreur = e.message; }
   rangeVideos(); if (ecran.nom === "videos" && !enLecture && !dialogue) ecran.maj();
 }
-function enregistre(t, nom, de, a) {
+function prevoit(t, nom, de, a) {
   const v = prefere(t), n = Date.now() / 1000, x = {id: "e" + Date.now().toString(36), genre: "video", nom, sous: t.nom, image: t.image, direct: true, chaine: v.id, urls: v.urls, agent: v.agent, source: courante, de, fin: a, quand: Date.now(), etat: "prevu", octets: 0, total: 0};
-  if (!v.urls.some(u => /\.ts(\?|$)|^(stalker|jellyfin):/.test(u)) && /m3u8/.test(v.urls[0])) return avis("Cette chaîne ne peut pas être enregistrée.");
-  videos.unshift(x); rangeVideos();
+  if (!v.urls.some(u => /\.ts(\?|$)|^(stalker|jellyfin):/.test(u)) && /m3u8/.test(v.urls[0])) return null;
+  videos.unshift(x); return x;
+}
+function enregistre(t, nom, de, a) {
+  const n = Date.now() / 1000, x = prevoit(t, nom, de, a); if (!x) return avis("Cette chaîne ne peut pas être enregistrée.");
+  rangeVideos();
   if (de <= n) { lance1(x); avis("Enregistrement en cours"); } else avis("Programmé. EclaTV doit rester ouvert à cette heure-là.");
 }
 function telecharge(t, e, muet) {
@@ -278,7 +285,7 @@ function suitVideos() {
   const n = Date.now() / 1000;
   videos.forEach(v => { if (v.etat === "prevu" && v.de <= n) { if (v.fin > n) lance1(v); else { v.etat = "arrete"; v.erreur = T("EclaTV était fermé à cette heure-là."); rangeVideos(); } } });
   // Un film à la fois, et jamais pendant que l'on regarde avec une seule connexion.
-  const libre = !(enLecture && !enLecture.video && S && S.connexions === 1) && !videos.some(v => v.etat === "actif" && (!v.direct || S && S.connexions === 1));
+  const libre = !multi && !(enLecture && !enLecture.video && S && S.connexions === 1) && !videos.some(v => v.etat === "actif" && (!v.direct || S && S.connexions === 1));
   const suivante = libre && videos.slice().reverse().find(v => v.etat === "attente");
   if (suivante) lance1(suivante);
 }

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from heapq import nlargest
 from pathlib import Path
+from types import SimpleNamespace
 
 from PySide6.QtCore import (QAbstractListModel, QEvent, QKeyCombination, QModelIndex, QObject, QPoint, QRect,
                             QRunnable, QSize, Qt, QStandardPaths, QThreadPool, QTimer, QUrl, Signal)
@@ -26,10 +27,11 @@ from eclatv.i18n import colon, comma, tr
 from eclatv import share
 from eclatv.categories_view import Categories, arrange
 from eclatv.moves import ClickSlider, Mover
+from eclatv.names import clean_channel, clean_group
 from eclatv.news import News, since
 from eclatv.share import Share
 from eclatv.tracks_view import text_place, wide
-from eclatv import APP_NAME, VERSION, catalog, discover, formats, jellyfin, replay, sources, stalker, subtitles
+from eclatv import APP_NAME, VERSION, catalog, discover, formats, jellyfin, passages, replay, sources, stalker, subtitles
 from eclatv.discover import Rows
 from eclatv.epg import Guide, backup_country
 from eclatv.guide_view import GuidePanel, ProgrammeCard, clock
@@ -444,6 +446,9 @@ class Film:
     intro: float | None = None     # où « Passer l'intro » vient d'être demandé
     intro_at: float = 0.0
     intro_done: bool = False
+    tvdb: int = 0
+    passages: list | None = None   # d'après TheIntroDB ; None : pas encore demandé
+    skipped: set = field(default_factory=set)
 
     @property
     def label(self):
@@ -1648,6 +1653,7 @@ class Window(QMainWindow):
         film.search_name = (info and info.title) or name
         film.year = (info and info.year) or year or film.title.year
         film.tmdb = (info and info.tmdb) or film.title.tmdb
+        film.tvdb = (info and info.tvdb) or 0
 
     def play_video(self, item, at=None):
         """Lit une vidéo de « Mes vidéos », même pendant qu'elle s'enregistre."""
@@ -1711,6 +1717,8 @@ class Window(QMainWindow):
 
     def skip_intro(self):
         film = self.film
+        if film and (found := self._passage(film)):
+            return found[2]()
         if not film or not film.episode:
             return
         here = self.player.position() or film.place
@@ -1731,7 +1739,63 @@ class Window(QMainWindow):
             self.store.intros[self._intro_key(film)] = [round(film.intro), round(length)]
             self.save()
 
+    # --- Ce que TheIntroDB sait de cette vidéo ---
+    def _ask_passages(self, film):
+        film.passages, settings = [], self.store.settings
+        episode = film.episode
+        if film.video or settings["intro_mode"] == settings["credits_mode"] == "non" or episode and not (episode.season and episode.number):
+            return
+
+        def done(found, error):
+            if self.film is film and found:
+                film.passages = found
+        season, number, length = (episode.season, episode.number, film.length) if episode else (0, 0, film.length)
+        self._run(f"passages {film.key}", lambda: passages.ask(self.meta, film.tmdb, film.tvdb, season, number, length), done)
+
+    def _passage(self, film):
+        """(passage, bouton, action, message, suite) de l'endroit où l'on est, ou None."""
+        found = next((p for p in film.passages or [] if self.store.settings[passages.RULE[p.kind]] != "non" and p.start - 1 <= film.place < p.stop - 3), None)
+        if not found:
+            return None
+
+        def leap():
+            film.skipped.add(found)
+            self.skip_bubble.hide()
+            self._seek(found.stop)
+
+        def onward():
+            film.skipped.add(found)
+            self.skip_bubble.hide()
+            film.place = film.length
+            self._save_film(finished=True)
+            self._episode_step(1)
+        if found.kind == "intro":
+            return found, tr("Passer l'intro"), leap, tr("Intro passée"), False
+        if found.kind == "recap":
+            return found, tr("Passer le résumé"), leap, tr("Résumé passé"), False
+        if film.length and found.stop > film.length - 45:
+            return (found, tr("Épisode suivant"), onward, tr("Épisode suivant"), True) if film.following() else None
+        return found, tr("Passer le générique"), leap, tr("Générique passé"), False
+
     def _watch_intro(self, film):
+        if film.passages is None and film.length:
+            self._ask_passages(film)
+        here = self._passage(film) if self.last_state == "lecture" else None
+        if here and self.store.settings[passages.RULE[here[0].kind]] == "auto" and here[0] not in film.skipped and not self.seek.isSliderDown() \
+                and not self.tap_timer.isActive() and (not here[4] or self.store.settings["next_episode"]):
+            self.number_bubble.number.setText(here[3])
+            self.number_bubble.name.setText("")
+            self.number_bubble.settle(self.stage, 1.8)
+            return here[2]()
+        if here:
+            self.skip_bubble.button.setText(here[1])
+            if not self.mini and not self.isMinimized():
+                if not self.skip_bubble.isVisible():
+                    self.skip_bubble.settle(self.video)
+            return
+        self.skip_bubble.button.setText(tr("Passer l'intro"))
+        if any(p.kind == "intro" for p in film.passages or []):
+            return self.skip_bubble.hide()
         known = self.store.intros.get(self._intro_key(film)) if film.episode and not film.intro_done and self.store.settings["intro_skip"] else None
         due = bool(known) and self.last_state == "lecture" and known[0] - 12 <= film.place < known[0] + known[1] - 4
         if due and not self.mini and not self.isMinimized():
@@ -1754,14 +1818,100 @@ class Window(QMainWindow):
                     and followed(self.store.teams, event.sport, event.sides):
                 self.told.add(mark)
                 self.match = event
-                minutes = max(0, round((event.start - now) / 60))
-                bubble = self.match_bubble
-                bubble.when.setText(tr("Dans {0} min").format(minutes) if minutes else tr("Maintenant"))
-                bubble.name.setText(event.title)
-                bubble.where.setText(event.shows[0][0].name)
-                bubble.settle(self, 30)
-                QApplication.alert(self)
-                return
+                return self._announce(event.start, event.title, event.shows[0][0])
+
+    def _announce(self, start, title, channel):
+        minutes = max(0, round((start - time.time()) / 60))
+        bubble = self.match_bubble
+        bubble.when.setText(tr("Dans {0} min").format(minutes) if minutes else tr("Maintenant"))
+        bubble.name.setText(title)
+        bubble.where.setText(channel.name)
+        bubble.settle(self, 30)
+        QApplication.alert(self)
+
+    # --- « Me prévenir » ---
+    def reminder_of(self, channel, programme):
+        return next((r for r in self.store.reminders if r["source"] == self.loaded_source and r["start"] == programme.start
+                     and self.alias.get(r["id"], r["id"]) == self.alias.get(channel.id, channel.id)), None)
+
+    def toggle_reminder(self, channel, programme):
+        found = self.reminder_of(channel, programme)
+        if found:
+            self.store.reminders.remove(found)
+        else:
+            self.store.reminders.append({"source": self.loaded_source, "id": channel.id, "title": programme.title, "start": programme.start, "stop": programme.stop})
+            minutes = self.store.settings["remind"]
+            self._toast(tr("EclaTV te préviendra {0} min avant, s'il est ouvert.").format(minutes) if minutes else tr("EclaTV te préviendra au début, s'il est ouvert."))
+        self.save_library()
+        self.guide_panel.grid.viewport().update()
+
+    def _look_reminders(self):
+        if not self.store.reminders or self.match_bubble.isVisible():
+            return
+        now = time.time()
+        self.store.reminders = [r for r in self.store.reminders if r.get("stop", 0) > now]
+        due = next((r for r in self.store.reminders if r["source"] == self.loaded_source and r["start"] - self.store.settings["remind"] * 60 <= now), None)
+        channel = due and next((c for c in self.channels if c.id == self.alias.get(due["id"], due["id"])), None)
+        if channel:
+            self.store.reminders.remove(due)
+            self.save_library()
+            self.match = SimpleNamespace(shows=[(channel,)])
+            self._announce(due["start"], due["title"], channel)
+
+    def _toast(self, text):
+        self.number_bubble.number.setText("")
+        self.number_bubble.name.setText(text)
+        self.number_bubble.settle(self, 4)
+
+    # --- Enregistrer à chaque diffusion ---
+    def rule_of(self, channel, programme):
+        return next((r for r in self.store.rules if r["source"] == self.loaded_source and fold(r["title"]) == fold(programme.title)
+                     and self.alias.get(r["id"], r["id"]) == self.alias.get(channel.id, channel.id)), None)
+
+    def toggle_rule(self, channel, programme):
+        found = self.rule_of(channel, programme)
+        if found:
+            self.drop_rule(found)
+            self._toast(tr("Cette émission n'est plus enregistrée à chaque fois."))
+        else:
+            self.store.rules.append({"source": self.loaded_source, "id": channel.id, "title": programme.title, "done": []})
+            count = self._apply_rules()
+            self._toast(tr("{0} diffusions programmées. EclaTV doit être ouvert à ces heures-là.").format(count) if count > 1
+                        else tr("1 diffusion programmée. EclaTV doit être ouvert à cette heure-là.") if count
+                        else tr("Noté. Les prochaines diffusions seront programmées."))
+        self.save_library()
+        self._transfer_tick()
+
+    def drop_rule(self, rule):
+        """Oublie l'émission, et ce qui était déjà programmé pour elle."""
+        self.store.rules = [r for r in self.store.rules if r != rule]
+        for item in [i for i in self.transfers.items if i.state == SCHEDULED and i.source_id == rule["source"] and fold(i.title) == fold(rule["title"])
+                     and self.alias.get(i.channel, i.channel) == self.alias.get(rule["id"], rule["id"]) and i.start > time.time()]:
+            self.transfers.remove(item)
+
+    rules_at = 0.0
+
+    def _apply_rules(self) -> int:
+        """Programme les diffusions que le guide vient d'apprendre."""
+        self.rules_at, now, count = time.monotonic(), time.time(), 0
+        for rule in self.store.rules:
+            channel = next((c for c in self.channels if c.id == self.alias.get(rule["id"], rule["id"])), None)
+            if rule["source"] != self.loaded_source or not channel:
+                continue
+            rule["done"] = [t for t in rule.get("done", []) if t > now - 86400]
+            shift, wanted = self.guide_shift, fold(rule["title"])
+            for show in self.shifted(self.guide.between(self.guide.ident(channel), now - shift, now + 8 * 86400 - shift)):
+                if fold(show.title) != wanted or show.start < now - 120 or any(abs(t - show.start) < 600 for t in rule["done"]):
+                    continue
+                target = replace(self.usual(channel), name=channel.name)
+                if not any(self.transfers.find(self._ref(self.loaded_source, c, show.start)) for c in (channel, target, *self.family(channel))):
+                    if not self.record_programme(target, show, quiet=True):
+                        continue                   # plus de connexion à cette heure-là
+                    count += 1
+                rule["done"].append(show.start)
+        if count:
+            self.save_library()
+        return count
 
     def _watch_match(self):
         self.match_bubble.hide()
@@ -1906,7 +2056,7 @@ class Window(QMainWindow):
         item = self.transfers.find(self._ref(self.loaded_source, channel, programme.start))
         return item if item and item.state in (SCHEDULED, ACTIVE) else None
 
-    def record(self, channel, title, start, stop, ref="", first=0, last=0):
+    def record(self, channel, title, start, stop, ref="", first=0, last=0, quiet=False):
         """Programme un enregistrement ; il part tout de suite si « start » est passé."""
         source = self.store.source(self.loaded_source)
         if not source or not self.player.available and channel.url.endswith(".m3u8"):
@@ -1914,6 +2064,8 @@ class Window(QMainWindow):
         first, last = first or start, last or stop
         start, stop = self.transfers.fit(source.id, start, stop, first, last)
         other = self.transfers.conflict(source.id, start, stop)
+        if other and quiet:
+            return None
         if other:
             QMessageBox.information(self, tr("Enregistrement impossible"),
                                     tr("« {0} » occupe déjà ton abonnement à ce moment-là ({1}).").format(other.title, when(other)))
@@ -1924,15 +2076,16 @@ class Window(QMainWindow):
                     start, stop, first, last, agent=channel.user_agent, referrer=channel.referrer,
                     allow_bad=source.allow_bad_certificate, group=self.store.group_key(source.id, "tv", channel.group))
         self.transfers.add(item)
-        self._transfer_tick()
+        if not quiet:
+            self._transfer_tick()
         return item
 
-    def record_programme(self, channel, programme):
+    def record_programme(self, channel, programme, quiet=False):
         settings = self.store.settings
         start = max(programme.start - settings["margin_before"] * 60, int(time.time()))
         return self.record(channel, programme.title, start, programme.stop + settings["margin_after"] * 60,
                            self._ref(self.loaded_source, channel, programme.start),
-                           max(programme.start, int(time.time())), programme.stop)
+                           max(programme.start, int(time.time())), programme.stop, quiet)
 
     def plan_recording(self, channel=None):
         if not self.channels:
@@ -2034,6 +2187,9 @@ class Window(QMainWindow):
         if self.sleep_at and now >= self.sleep_at:
             self.sleep_at = 0.0
             self._stop()
+        self._look_reminders()
+        if self.store.rules and time.monotonic() - self.rules_at > 1200:
+            self._apply_rules()
         for item in self.transfers.items:
             # Les codes ont pu changer depuis la programmation : on prend l'adresse du moment.
             if item.state == SCHEDULED and item.start <= now + 2 and item.source_id == self.loaded_source:
@@ -2170,7 +2326,8 @@ class Window(QMainWindow):
         for channel in self.all_channels:
             key = self.key(channel)
             if self.allowed("tv", channel.group) and key not in hidden:
-                name = names.get(key)
+                name = names.get(key) or (clean_channel(channel.name) if self.store.settings["clean_names"] else "")
+                name = "" if name == channel.name else name
                 if self.store.settings["hide_separators"] and SEPARATOR.match(channel.name):
                     continue
                 self.channels.append(replace(channel, name=name, source_name=channel.name) if name else channel)
@@ -2202,7 +2359,7 @@ class Window(QMainWindow):
                 self.versions[best.id] = sorted(family, key=lambda c: -quality(raw(c)))
                 self.alias.update({c.id: best.id for c in family})
                 self.groups[best.id] = {c.group for c in family}
-                renamed = next((c.name for c in family if c.source_name), "")
+                renamed = next((n for c in family if (n := self.store.names.get(self.key(c)))), "")
                 best = replace(best, name=renamed or base_name(best.name), source_name=raw(best),
                                epg_id=best.epg_id or next((c.epg_id for c in family if c.epg_id), ""),
                                logo=best.logo or next((c.logo for c in family if c.logo), ""))
@@ -2376,6 +2533,21 @@ class Window(QMainWindow):
                 self._stop()
             self._refilter()
 
+    def group_name(self, kind, group):
+        """Le nom choisi pour cette catégorie, ou celui de la source, nettoyé si on l'a demandé."""
+        return self.store.names.get(f"{self.loaded_source}:g:{kind}:{group}") or (clean_group(group) if self.store.settings["clean_names"] else tr(group))
+
+    def _rename_group(self, kind, group):
+        text, ok = QInputDialog.getText(self, tr("Renommer la catégorie"), tr("Nouveau nom, ou vide pour revenir à « {0} » :").format(group), text=self.group_name(kind, group))
+        if ok:
+            key, text = f"{self.loaded_source}:g:{kind}:{group}", text.strip()
+            if text and text != group:
+                self.store.names[key] = text
+            else:
+                self.store.names.pop(key, None)
+            self.save()
+            self._refilter()
+
     def _category_menu(self, place):
         item = self.categories.itemAt(place)
         group = (item and item.data(Qt.ItemDataRole.UserRole)) or "\0"
@@ -2386,6 +2558,7 @@ class Window(QMainWindow):
         menu = QMenu(self)
         menu.addAction(tr("Masquer cette catégorie"), lambda: self._hide(key))
         menu.addAction(tr("Mettre en premier"), lambda: self._put_first(group))
+        menu.addAction(tr("Renommer…"), lambda: self._rename_group(self.mode, group))
         menu.addAction(tr("Choisir et ranger les catégories…"), self.open_categories)
         if self.store.code:
             menu.addAction(tr("Ne plus verrouiller") if locked else tr("Verrouiller par le code"),
@@ -2620,7 +2793,7 @@ class Window(QMainWindow):
             source.name = name.strip()[:40]
             self._show_source(source.id, self.all_channels)
 
-    def _keep(self, source, channels, skipped):
+    def _keep(self, source, channels, skipped, written=False):
         source.updated_at = time.time()
         places = [s.id for s in self.store.sources]
         if source.id in places:
@@ -2628,11 +2801,12 @@ class Window(QMainWindow):
         else:
             self.store.sources.append(source)
         try:
-            self.store.save_channels(source.id, channels)
+            if not written:
+                self.store.save_channels(source.id, channels)
         except OSError:
             QMessageBox.warning(self, APP_NAME, tr("Les chaînes n'ont pas pu être enregistrées sur le "
                                 "disque. Elles restent utilisables jusqu'à la fermeture."))
-        self._show_source(source.id, channels)
+        self._show_source(source.id, channels, same=written and channels == self.all_channels)
         if source.kind == "jellyfin":       # il n'y a pas de chaînes
             self.show_mode("film")
 
@@ -2644,8 +2818,9 @@ class Window(QMainWindow):
 
         def done(result, error):
             current = self.store.source(source.id)
-            if not current:
-                return                       # supprimée pendant la mise à jour
+            if not current:                  # supprimée pendant la mise à jour
+                (self.store.folder / f"chaines-{source.id}.bin").unlink(missing_ok=True)
+                return
             if error:
                 self._show_info()
                 if quiet:
@@ -2661,8 +2836,17 @@ class Window(QMainWindow):
             else:
                 updated.updated_at = time.time()
                 self.store.sources[self.store.sources.index(current)] = updated
-                self.store.save_channels(source.id, result[1])
-        if self._run(f"liste {source.id}", lambda: (fresh, *sources.load(fresh)), done):
+                if not result[3]:
+                    self.store.save_channels(source.id, result[1])
+
+        def work():
+            channels, skipped = sources.load(fresh)
+            try:                             # la fenêtre reste libre pendant l'écriture
+                self.store.save_channels(fresh.id, channels)
+            except OSError:
+                return fresh, channels, skipped, False
+            return fresh, channels, skipped, True
+        if self._run(f"liste {source.id}", work, done):
             self.info.setText(tr("Mise à jour des chaînes…"))
 
     def show_account(self):
@@ -2708,6 +2892,7 @@ class Window(QMainWindow):
                 self.guide.use(source.id)
                 self._new_minute()
                 self.guide_panel.grid.refresh()
+                self.rules_at = -1e9                      # de nouvelles diffusions à programmer, peut-être
                 self.guide_error = str(error) if error else ""
                 self.sport.stamp = None
                 if self.mode == "sport":
@@ -2772,12 +2957,13 @@ class Window(QMainWindow):
             self._forget_guide(source.id)
             self._show_source(self.store.current_source)
 
-    def _show_source(self, source_id, channels=None):
+    def _show_source(self, source_id, channels=None, same=False):
         source = self.store.source(source_id)
         self.loaded_source = source.id if source else ""
         self.all_channels = (channels if channels is not None
                              else self.store.load_channels(source.id)) if source else []
-        self._filter_channels()
+        if not same:                         # la mise à jour n'a rien changé : la liste affichée est déjà la bonne
+            self._filter_channels()
         self.store.current_source = self.loaded_source
         self.save()
         name = source.name if source else tr("Aucune source")
@@ -2884,10 +3070,14 @@ class Window(QMainWindow):
     def _programme(self, channel, programme):
         planned = self.recording_of(channel, programme)
         copied = self.transfers.find(self._ref(self.loaded_source, channel, programme.start))
-        card = ProgrammeCard(self, channel, programme, planned, bool(copied))
+        card = ProgrammeCard(self, channel, programme, planned, bool(copied), bool(self.reminder_of(channel, programme)), bool(self.rule_of(channel, programme)))
         card.exec()
         if card.action == "direct":
             self.play(channel)
+        elif card.action == "rappel":
+            self.toggle_reminder(channel, programme)
+        elif card.action == "regle":
+            self.toggle_rule(channel, programme)
         elif card.action == "enregistrer":
             self.record_programme(channel, programme)
         elif card.action == "annuler" and planned:
@@ -3159,7 +3349,7 @@ class Window(QMainWindow):
         own = [k for k in self.store.favorites if k.startswith(self.loaded_source + ":")]
         entries = [(tr("Toutes les chaînes"), self.ALL, len(self.channels)),
                    (tr("Favoris"), self.FAVORITES, len(own)), (tr("Récentes"), self.RECENTS, None)]
-        entries += [(tr(name), name, counts[name]) for name in arrange(counts, self.store.order("tv"))]
+        entries += [(self.group_name("tv", name), name, counts[name]) for name in arrange(counts, self.store.order("tv"))]
         content = self.channels
         if self.mode == "home":
             self.categories.blockSignals(False)
@@ -3190,7 +3380,7 @@ class Window(QMainWindow):
                         (tr("Tous les films") if film else tr("Toutes les séries"), page.ALL, len(content)),
                         (tr("Catégories de ta source"), None, None)]
             groups = Counter(t.group for t in content)
-            entries += [(tr(n), n, groups[n]) for n in arrange(groups, self.store.order(self.mode))]
+            entries += [(self.group_name(self.mode, n), n, groups[n]) for n in arrange(groups, self.store.order(self.mode))]
         for label, view, number in entries if content else []:
             item = QListWidgetItem(label if number is None else f"{label}  ·  {number}")
             item.setData(Qt.ItemDataRole.UserRole, view)

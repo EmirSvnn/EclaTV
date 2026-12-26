@@ -11,6 +11,16 @@ from eclatv.update import numbers
 # La plus récente en premier. Une version se rajoute en haut, avec ses phrases dans « langues ».
 def news() -> dict:
     return {
+        "1.0.2": (
+            (tr("Intro et générique"),
+             tr("EclaTV passe tout seul l'intro et le résumé, et propose l'épisode suivant dès le générique, quand TheIntroDB connaît la série.")),
+            (tr("Me prévenir"),
+             tr("Dans le guide, ouvre une émission à venir : EclaTV te prévient quand elle commence.")),
+            (tr("Enregistrer à chaque diffusion"),
+             tr("Dans le guide, une émission peut être enregistrée chaque fois qu'elle passe sur la chaîne.")),
+            (tr("Noms plus propres"),
+             tr("Réglages › Chaînes › Nettoyer les noms. Et un clic droit permet de renommer une chaîne ou une catégorie.")),
+        ),
         "1.0.1": (
             (tr("Audio et sous-titres"),
              tr("Trouve les langues cachées dans toutes les versions d'un film ou d'un épisode, et lance la bonne. C'est sur sa fiche.")),
