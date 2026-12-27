@@ -122,9 +122,10 @@ class ComposeDialog(QDialog):
         self.anyway.hide()
         self.plan = None
         count, short = len(self.files()), self.lacking()
-        self.go.setEnabled(bool(self.sound.count()) and not short)
+        self.go.setEnabled(bool(self.sound.count()))
+        self.go.setText(tr("Essayer quand même") if short else tr("Caler et lancer") if count > 1 else tr("Lancer"))
         self.words.setText(
-            tr("Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Choisis une version qui a déjà le son ou les sous-titres voulus.").format(*short) if short
+            tr("Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Si tu sais qu'il en accepte plus, essaie quand même.").format(*short) if short
             else tr("Cette version a déjà tout : rien à caler.") if count < 2
             else tr("{0} vidéos seront lues en même temps : il faut une bonne connexion Internet.").format(count))
 

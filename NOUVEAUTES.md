@@ -1,4 +1,9 @@
-Version 1.0.6, la même sur la télé et sur le PC.
+Version 1.0.7, la même sur la télé et sur le PC.
+
+- **Connexions permises** : si ta source annonce moins de connexions qu'elle n'en accepte vraiment, choisis le bon nombre dans le menu de la source. Utile pour Composer et le multi-écran (télé et PC)
+- **Composer** propose « Essayer quand même » quand il semble manquer une connexion (télé et PC)
+
+Arrivé avec la 1.0.6 :
 
 - **Composer** : l'image d'une version, le son d'une autre et les sous-titres d'une troisième, calés tout seuls. Sur la fiche d'un film ou d'un épisode : Audio et sous-titres › Composer (télé et PC)
 - Il faut une connexion à l'abonnement par version utilisée, et des versions de même vitesse et de même montage. Sinon, EclaTV le dit

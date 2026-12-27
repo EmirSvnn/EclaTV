@@ -61,7 +61,8 @@ class Source:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     updated_at: float = 0.0
     expires_at: float = 0.0
-    max_connections: int = 0
+    max_connections: int = 0       # ce que la source annonce
+    allowed: int = 0               # ce qu'elle accepte vraiment, d'après l'utilisateur ; 0 : ce qu'elle annonce
     guide_url: str = ""            # guide choisi par l'utilisateur
     active: bool = False           # mélangée avec les autres sources actives
     guide_auto: str = ""           # guide annoncé par la liste M3U

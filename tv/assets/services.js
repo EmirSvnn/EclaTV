@@ -261,6 +261,9 @@ const SousTitres = {
 
 /* --- Portails Stalker (Ministra) : une adresse MAC au lieu d'un mot de passe --- */
 class Stalker {
+  /* Ce que la source annonce, sauf si l'utilisateur sait qu'elle en accepte plus. */
+  get connexions() { return this.s && this.s.permises || this.annoncees; }
+  set connexions(n) { this.annoncees = n; }
   constructor(s) { this.s = s; this.lots = {}; this.jeton = ""; this.quand = 0; }
   static mac(t) { const c = String(t || "").replace(/[^0-9a-f]/gi, "").toUpperCase(); return c.length === 12 ? c.match(/../g).join(":") : ""; }
   async brut(q) {

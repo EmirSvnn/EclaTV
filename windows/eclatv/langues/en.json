@@ -1352,5 +1352,11 @@
 "Une des versions ne répond pas. Réessaie, ou choisis-en une autre.": "One of the versions is not responding. Try again or choose another one.",
 "{0} vidéos seront lues en même temps : il faut une bonne connexion Internet.": "{0} videos will be read at once: you need a good Internet connection.",
 "Le meilleur de chaque version": "The best of each version",
-"Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer.": "Take the picture from one version, the sound from another and the subtitles from a third. On the movie page: Audio and subtitles › Combine."
+"Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer.": "Take the picture from one version, the sound from another and the subtitles from a third. On the movie page: Audio and subtitles › Combine.",
+"Ce que la source annonce ({0})": "What the source says ({0})",
+"Choisis le nombre de connexions que ta source accepte vraiment, si elle annonce moins. Utile pour Composer et le multi-écran.": "Set how many connections your source really accepts, if it states fewer. Useful for Combine and multi-screen.",
+"Connexions permises": "Allowed connections",
+"Essayer quand même": "Try anyway",
+"Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Si tu sais qu'il en accepte plus, essaie quand même.": "This needs {0} connections at once and your subscription allows {1}. If you know it accepts more, try anyway.",
+"Lancer": "Play"
 }

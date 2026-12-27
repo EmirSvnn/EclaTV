@@ -362,7 +362,7 @@ class AddSource(QDialog):
                         self.user.text().strip() if xtream else self.home_user.text().strip() if own else self.mac.text().strip() if kind == "stalker" else "",
                         self.password.text() if xtream else self.home_password.text() if own else "", allow_bad)
         if self.edited:
-            source.id = self.edited.id
+            source.id, source.allowed = self.edited.id, self.edited.allowed
             source.guide_url = self.edited.guide_url
         self.message.hide()
         self.ok.setEnabled(False)
@@ -2887,9 +2887,22 @@ class Window(QMainWindow):
                 inside.addAction(tr("En faire la principale"), lambda s=source: self.make_main(s.id))
             if source.kind in ("xtream", "stalker"):
                 inside.addAction(tr("Infos de l'abonnement…"), lambda s=source: self.show_account(s))
+            if source.kind in ("xtream", "stalker"):
+                part = inside.addMenu(tr("Connexions permises"))
+                for count in range(6):
+                    action = part.addAction(str(count) if count else tr("Ce que la source annonce ({0})").format(source.max_connections or "?"))
+                    action.setCheckable(True)
+                    action.setChecked(count == source.allowed)
+                    action.triggered.connect(lambda _=False, s=source, n=count: self.allow_connections(s, n))
             inside.addAction(tr("Renommer cette source…"), lambda s=source: self.rename_source(s))
             inside.addAction(tr("Modifier cette source…"), lambda s=source: self.add_source(s))
             inside.addAction(tr("Supprimer cette source…"), lambda s=source: self.delete_source(s))
+
+    def allow_connections(self, source, count):
+        """Certaines sources annoncent 1 et en acceptent plus au même endroit."""
+        if self.guard():
+            source.allowed = count
+            self.save()
 
     def toggle_source(self, source_id):
         """Une source à la fois ; deux au plus avec « Mélanger deux sources »."""
@@ -3958,7 +3971,7 @@ class Window(QMainWindow):
             def work():
                 with open(address, "rb") as file:
                     return formats.examine(file.read(formats.ENOUGH))
-        elif source and source.max_connections >= 2 and not self.show_replay and address.startswith(("http://", "https://")):
+        elif source and (source.allowed or source.max_connections) >= 2 and not self.show_replay and address.startswith(("http://", "https://")):
             # Une lecture de plus : seulement si l'abonnement accepte deux connexions.
             def work():
                 time.sleep(3)

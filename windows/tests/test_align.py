@@ -63,7 +63,10 @@ def test_compose_dialog(tmp_path, monkeypatch):
     box = ComposeDialog(tracks)
     assert box.image.currentData().title is titles[1] and "Français" in box.sound.currentText() and box.go.isEnabled()      # langue tirée du nom
     box.text.setCurrentIndex(1)
-    assert not box.go.isEnabled() and "3" in box.words.text()                 # trois vidéos, deux connexions
+    assert box.go.text() == "Essayer quand même" and "3" in box.words.text()       # trois vidéos, deux connexions annoncées
+    w.allow_connections(w.store.source("s"), 4)
+    box._changed()
+    assert box.go.text() == "Caler et lancer" and Store(tmp_path).source("s").allowed == 4
     box.text.setCurrentIndex(0)
     played = []
     monkeypatch.setattr(w, "play_blend", lambda *a: played.append(a))

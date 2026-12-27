@@ -1352,5 +1352,11 @@
 "Une des versions ne répond pas. Réessaie, ou choisis-en une autre.": "Sürümlerden biri yanıt vermiyor. Tekrar dene veya başka birini seç.",
 "{0} vidéos seront lues en même temps : il faut une bonne connexion Internet.": "{0} video aynı anda okunacak: iyi bir internet bağlantısı gerekir.",
 "Le meilleur de chaque version": "Her sürümün en iyisi",
-"Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer.": "Görüntüyü bir sürümden, sesi başka birinden, altyazıyı üçüncüsünden al. Film sayfasında: Ses ve altyazılar › Birleştir."
+"Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer.": "Görüntüyü bir sürümden, sesi başka birinden, altyazıyı üçüncüsünden al. Film sayfasında: Ses ve altyazılar › Birleştir.",
+"Ce que la source annonce ({0})": "Kaynağın bildirdiği ({0})",
+"Choisis le nombre de connexions que ta source accepte vraiment, si elle annonce moins. Utile pour Composer et le multi-écran.": "Kaynağın daha az bildiriyorsa gerçekten kabul ettiği bağlantı sayısını seç. Birleştir ve çoklu ekran için kullanışlı.",
+"Connexions permises": "İzin verilen bağlantı",
+"Essayer quand même": "Yine de dene",
+"Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Si tu sais qu'il en accepte plus, essaie quand même.": "Aynı anda {0} bağlantı gerekiyor, aboneliğin {1} bağlantıya izin veriyor. Daha fazlasını kabul ettiğini biliyorsan yine de dene.",
+"Lancer": "Oynat"
 }

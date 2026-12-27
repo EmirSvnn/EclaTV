@@ -66,6 +66,9 @@ function adresse(texte) {
 }
 
 class Xtream {
+  /* Ce que la source annonce, sauf si l'utilisateur sait qu'elle en accepte plus. */
+  get connexions() { return this.s && this.s.permises || this.annoncees; }
+  set connexions(n) { this.annoncees = n; }
   constructor(s) { this.s = s; this.lots = {}; }
   async api(action, plus) {
     const q = Object.assign({username: this.s.identifiant, password: this.s.secret}, action ? {action} : {}, plus);

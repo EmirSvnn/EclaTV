@@ -29,10 +29,10 @@ function compose(trouves, e, de) {
   const manque = () => { const m = new Map(); fichiers().forEach(o => { const s = srcDe((o.e || o.t).id); m.set(s, (m.get(s) || 0) + 1); }); for (const o of fichiers()) { const y = o.e || o.t, s = srcDe(y.id), n = m.get(s), lim = (compteDe(y) || {}).connexions; if (lim && n > lim - prises(s)) return [n, Math.max(0, lim - prises(s))]; } return null; };
   function montre(i, texte) {
     const n = fichiers().length, m = manque();
-    const mot = texte || (m ? T("Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Choisis une version qui a déjà le son ou les sous-titres voulus.", m[0], m[1]) : n < 2 ? T("Cette version a déjà tout : rien à caler.") : T("{0} vidéos seront lues en même temps : il faut une bonne connexion Internet.", n));
+    const mot = texte || (m ? T("Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Si tu sais qu'il en accepte plus, essaie quand même.", m[0], m[1]) : n < 2 ? T("Cette version a déjà tout : rien à caler.") : T("{0} vidéos seront lues en même temps : il faut une bonne connexion Internet.", n));
     const change = (titre, l, champ, dire) => () => choix(titre, l.map(p => [dire(p), () => { x[champ] = p; montre(champ === "image" ? 0 : champ === "son" ? 1 : 2); }]), Math.max(0, l.indexOf(x[champ])));
     choix("Composer", [["Image", change("Image", images, "image", nom), nom(x.image)], ["Audio", change("Audio", sons, "son", dit), dit(x.son)], ["Sous-titres", change("Sous-titres", [null].concat(textes), "texte", dit), dit(x.texte)],
-      [n < 2 ? "Lancer" : "Caler et lancer", () => m ? montre(3) : cale1()]].concat(texte === T(RAISONS.introuvable) ? [["Lancer quand même", () => lit({})]] : []), i === undefined ? 3 : i, mot);
+      [m ? "Essayer quand même" : n < 2 ? "Lancer" : "Caler et lancer", cale1]].concat(texte === T(RAISONS.introuvable) ? [["Lancer quand même", () => lit({})]] : []), i === undefined ? 3 : i, mot);
   }
   async function cale1() {
     const l = fichiers(), ms = {}; if (l.length < 2) return lit(ms);

@@ -183,7 +183,7 @@ class Transfers:
 
     def limit(self, source_id: str) -> int:
         source = self.store.source(source_id)
-        return source.max_connections if source and source.max_connections > 0 else 99
+        return (source.allowed or max(0, source.max_connections) or 99) if source else 99
 
     def conflict(self, source_id: str, start: float, stop: float) -> Item | None:
         """Un enregistrement qui prend déjà la dernière connexion à ce moment-là."""
