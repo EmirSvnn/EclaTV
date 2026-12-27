@@ -90,7 +90,10 @@ class TracksDialog(QDialog):
         online.clicked.connect(self._online)
         close = QPushButton(tr("Fermer"), autoDefault=False)
         close.clicked.connect(self.reject)
+        self.compose = QPushButton(tr("Composer…"), autoDefault=False, enabled=False, toolTip=tr("L'image d'une version, le son d'une autre."))
+        self.compose.clicked.connect(self._compose)
         ends = QHBoxLayout()
+        ends.addWidget(self.compose)
         ends.addWidget(online)
         ends.addStretch()
         ends.addWidget(close)
@@ -195,6 +198,7 @@ class TracksDialog(QDialog):
         self.bar.hide()
         self._fill(True)
         count = len(self.found)
+        self.compose.setEnabled(count > 1)
         text = (tr("{0} versions lues") if count > 1 else tr("{0} version lue")).format(count)
         if silent:
             text += "  ·  " + (tr("{0} n'ont pas répondu") if silent > 1 else tr("{0} n'a pas répondu")).format(silent)
@@ -224,6 +228,10 @@ class TracksDialog(QDialog):
         at = self.window.store.resume_at(self.key(Found(self.title, self.episode)))
         self.accept()
         self.window.play_tracks(one, kind, c, self.name, at)
+
+    def _compose(self):
+        from eclatv.compose_view import ComposeDialog
+        ComposeDialog(self).exec()
 
     def _online(self):
         at = self.window.store.resume_at(self.key(Found(self.title, self.episode)))

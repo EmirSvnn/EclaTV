@@ -1,4 +1,4 @@
-# EclaTV 1.0.5 (anciennement Mirador)
+# EclaTV 1.0.6 (anciennement Mirador)
 
 Lecteur de chaînes, films et séries pour Windows. EclaTV ne fournit aucune chaîne : ajoute tes propres sources.
 
@@ -10,6 +10,12 @@ Pour avoir une icône EclaTV sur ton Bureau, lance ensuite **Mettre sur le Burea
 
 Il faut Python 3.10 ou plus récent et VLC, tous deux en 64 bits.
 Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte affiché.
+
+## Nouveautés de la 1.0.6
+
+- **Composer** : l'image d'une version, le son d'une autre et les sous-titres d'une troisième, calés tout seuls. Sur la fiche d'un film ou d'un épisode : Audio et sous-titres › Composer (télé et PC)
+- Il faut une connexion à l'abonnement par version utilisée, et des versions de même vitesse et de même montage. Sinon, EclaTV le dit
+- **Caler le son** à la main dans le lecteur, si besoin (télé et PC)
 
 ## Nouveautés de la 1.0.5
 

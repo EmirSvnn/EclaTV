@@ -12,9 +12,9 @@ function direct(t, v, rangs) {
   retientChaine(t, v, rangs);
   lance({live: true, t, v, rangs, urls: v.urls, agent: v.agent || "", nom: t.nom, place: 0, duree: 0});
 }
-function joue(t, e, episodes, de) {
+function joue(t, e, episodes, de, plus) {
   const x = e || t, local = videos.find(v => v.de1 === x.genre + ":" + x.id && v.etat === "fini" && v.chemin);
-  lance({live: false, t, e, episodes, urls: local ? [local.chemin] : x.urls, video: !!local, agent: x.agent || "", nom: t.nom, sous: e ? T("S{0}:É{1}", e.saison, e.numero) : "", cle: x.genre + ":" + x.id, place: de || 0, duree: 0});
+  lance(Object.assign({live: false, t, e, episodes, urls: local ? [local.chemin] : x.urls, video: !!local, agent: x.agent || "", nom: t.nom, sous: e ? T("S{0}:É{1}", e.saison, e.numero) : "", cle: x.genre + ":" + x.id, place: de || 0, duree: 0}, plus || {}));
   if (e && voulues[t.id] && enLecture) enLecture.veut = voulues[t.id];
 }
 function joueVideo(v, de) { lance({live: false, video: true, t: v, urls: [v.chemin], agent: "", nom: v.nom, sous: String(v.sous || ""), cle: "video:" + v.id, place: de, duree: 0}); }
@@ -25,7 +25,7 @@ function joueReplay(t, v, p, de) {
   lance({live: false, replay: {t, v, p}, base: base1, t, v, urls: S.replay(v, debut, p.a - R.decalage * 60), agent: v.agent || "", nom: p.nom, sous: t.nom, place: base1, duree: p.a - p.de, pistes: l ? l.pistes : [], vusEssais: l ? l.vusEssais : 0});
 }
 function lance(l) {
-  if (R.lecteur === "vlc" && !/^(stalker|jellyfin):/.test(l.urls[0])) {
+  if (R.lecteur === "vlc" && !l.melange && !/^(stalker|jellyfin):/.test(l.urls[0])) {
     if (Natif.vlc(l.urls[l.urls.length - 1], l.nom, l.place)) return;
     avis("VLC n'est pas installé sur la télé : lecteur intégré utilisé.");
   }
@@ -47,8 +47,13 @@ async function demarre() {
   let u = l.urls[l.essai % l.urls.length];
   if (/^(stalker|jellyfin):/.test(u)) { Natif.arreter(); try { u = await S.resout(u); } catch (e) { if (enLecture === l && l.numero === n) rate(e.message); return; } if (enLecture !== l || l.numero !== n) return; }
   l.adresse = u;
-  Natif.lire(u, l.agent, l.live || l.replay ? 0 : l.place, l.live);
-  veille = setTimeout(() => { if (enLecture === l && l.etat === "ouverture") rate("lent"); }, secours(l) ? 12000 : 25000);
+  if (l.melange && l.melange.autres.length) {
+    let bien; try { bien = await ouvreMelange(l, u, () => enLecture === l && l.numero === n); } catch (e) { if (enLecture === l && l.numero === n) rate(e.message); return; }
+    if (enLecture !== l || l.numero !== n) return;
+    if (!bien) { avis("Il faut le lecteur Media3 : Réglages › Lecture."); l.melange = null; }
+  }
+  if (!l.melange || !l.melange.autres.length) Natif.lire(u, l.agent, l.live || l.replay ? 0 : l.place, l.live);
+  veille = setTimeout(() => { if (enLecture === l && l.etat === "ouverture") rate("lent"); }, secours(l) ? 12000 : l.melange ? 45000 : 25000);
 }
 function rate(code) {
   const l = enLecture;
@@ -222,6 +227,7 @@ function dessineLecteur(forcer) {
   if (txt.length || l.cle) liste.push(["Sous-titres", () => menuSous(l, txt)]);
   if (l.e && l.episodes.indexOf(l.e) < l.episodes.length - 1) liste.push(["Épisode suivant", () => suivant(1)]);
   if (l.live && !l.garde) liste.push(["Enregistrer", () => { const n = Date.now() / 1000; choix("Enregistrer", (p ? [[T("Jusqu'à la fin de l'émission ({0})", heure(p.a)), () => enregistre(l.t, p.nom, n, p.a + 300)]] : []).concat([[1800, "30 minutes"], [3600, "1 heure"], [7200, "2 heures"]].map(x => [x[1], () => enregistre(l.t, p ? p.nom : l.nom, n, n + x[0])]))); }]);
+  if (l.melange && l.melange.autres.some(x => x.son)) liste.push(["Caler le son", () => regleCalage("son")]);
   liste.push(["Plus…", menuPlus]);
   l.zone = boutons(L, 5, 47, liste, 14.4, 86.6);
   l.zone.i = Math.min(garderI, liste.length - 1); l.zone.suit();
@@ -241,7 +247,7 @@ function menuPlus() {
   const l = enLecture;
   choix(l.nom, [["Image", () => { const k = Object.keys(FORMATS); l.format = k[(k.indexOf(l.format) + 1) % k.length]; Natif.image(l.format); }, T(FORMATS[l.format])], ["Arrêt automatique", () => choix("Arrêt automatique", [0, 30, 60, 90, 120].map(m => [m ? T("Dans {0} minutes", m) : "Désactivé", () => { dormir = m ? Date.now() + m * 60000 : 0; }])), dormir ? heure(dormir / 1000) : ""],
     ["Voix claires", () => choix("Voix claires", VOIX.map(x => [x[1], () => { regleVoix(x[0]); if (enLecture === l) dessineLecteur(true); }]), R.voix), T(VOIX[R.voix][1])],
-    ["Voyant de connexion", () => { if ($("voyant").hidden) mesure(true); else $("voyant").hidden = true; }]].concat(l.live ? [["Programmes de la chaîne", () => carteChaine(l.t)], ["Multi-écran", () => ouvreMulti(l.t, l.rangs)]] : []).concat([["Infos techniques", () => choix("Infos techniques", [["Fermer", () => {}]], 0, Natif.faits())]]).concat(l.video ? [] : [["Ouvrir dans VLC", versVLC]]).concat([["Arrêter la lecture", arrete]]));
+    ["Voyant de connexion", () => { if ($("voyant").hidden) mesure(true); else $("voyant").hidden = true; }]].concat(l.live ? [["Programmes de la chaîne", () => carteChaine(l.t)], ["Multi-écran", () => ouvreMulti(l.t, l.rangs)]] : []).concat([["Infos techniques", () => choix("Infos techniques", [["Fermer", () => {}]], 0, Natif.faits())]]).concat(l.video ? [] : [["Ouvrir dans VLC", versVLC]]).concat(l.melange && l.melange.autres.some(x => x.texte) ? [["Caler les sous-titres", () => regleCalage("texte")]] : []).concat([["Arrêter la lecture", arrete]]));
 }
 const VOIX = [[0, "Désactivé"], [1, "Normal"], [2, "Fort"]];
 function regleVoix(n) { R.voix = n; garde.ecrit("reglages", R); Natif.voix(n); }

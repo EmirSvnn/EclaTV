@@ -200,6 +200,7 @@ class Store:
         self.rules: list[dict] = []           # émissions enregistrées à chaque diffusion
         self.fixes: dict[str, str] = {}       # titres corrigés à la main
         self.intros: dict[str, list] = {}     # série → [début, durée] de son intro
+        self.aligned: dict[str, int] = {}     # « version|autre version » : décalage en millisecondes
         self.tracks: dict[str, list] = {}     # langues lues dans chaque vidéo : [quand, sons, sous-titres]
         self.covers: dict[str, str] = {}      # affiches choisies à la main
         self.names: dict[str, str] = {}       # chaînes renommées
@@ -233,6 +234,7 @@ class Store:
             self.code = dict(saved.get("code", {}))
             self.fixes = dict(saved.get("fixes", {}))
             self.covers = {str(k): str(v) for k, v in dict(saved.get("covers", {})).items()}
+            self.aligned = {str(k): int(v) for k, v in dict(saved.get("aligned", {})).items()}
             self.tracks = {str(k): [int(v[0]), [str(x) for x in v[1]], [str(x) for x in v[2]]] for k, v in dict(saved.get("tracks", {})).items()}
             self.intros = {str(k): [int(v[0]), int(v[1])] for k, v in dict(saved.get("intros", {})).items()}
             self.volumes = dict(saved.get("volumes", {}))
@@ -445,7 +447,7 @@ class Store:
             "sources": [s.to_dict() for s in self.sources],
             "current_source": self.current_source, "volume": self.volume,
             "settings": self.settings, "names": self._outside(self.names), "locks": self.locks, "code": self.code,
-            "fixes": self._outside(self.fixes), "covers": self._outside(self.covers), "tracks": dict(sorted(self._outside(self.tracks).items(), key=lambda x: x[1][0])[-900:]), "intros": dict(list(self._outside(self.intros).items())[-500:]), "volumes": self._outside(self.volumes), "choices": self.choices, "profile": self.profile.id,
+            "fixes": self._outside(self.fixes), "covers": self._outside(self.covers), "tracks": dict(sorted(self._outside(self.tracks).items(), key=lambda x: x[1][0])[-900:]), "intros": dict(list(self._outside(self.intros).items())[-500:]), "volumes": self._outside(self.volumes), "choices": self.choices, "aligned": dict(list(self.aligned.items())[-400:]), "profile": self.profile.id,
             "profiles": [asdict(p) for p in self.profiles]})
 
     # --- Films et séries ---

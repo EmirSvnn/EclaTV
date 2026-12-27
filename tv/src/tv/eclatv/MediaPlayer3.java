@@ -66,7 +66,7 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
     private ExoPlayer exo;
     private volatile int turn;
     private volatile boolean ownSound;                              // le son est toujours décodé par EclaTV
-    private boolean builtOwn, forced, told, live, hls, seen, wantPause, waiting;
+    private boolean builtOwn, builtBlend, forced, told, live, hls, seen, wantPause, waiting;
     private int mine, voiceLevel;
     private long start;
     private String url, agent, shape = "adapte", imageDecoder = "", soundDecoder = "";
@@ -152,7 +152,17 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
 
     // --- Commandes ---
     @Override
-    public void play(final String address, final String who, final long from, final boolean direct) {
+    public void play(String address, String who, long from, boolean direct) { play(address, who, from, direct, null); }
+
+    @Override
+    public boolean blend(String address, String who, long from, JSONArray more) {
+        play(address, who, from, false, more);
+        return true;
+    }
+
+    private JSONArray others;                                       // film composé : les autres versions lues en même temps
+
+    private void play(final String address, final String who, final long from, final boolean direct, final JSONArray more) {
         final int wanted = ++turn;
         main.post(new Runnable() {
             @Override
@@ -160,6 +170,7 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
                 if (wanted != turn) return;
                 halt();
                 url = address;
+                others = more;
                 agent = who == null || who.isEmpty() ? Http.AGENT : who;
                 start = from;
                 live = direct;
@@ -313,10 +324,11 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
     private void build(boolean own) {
         drop();
         builtOwn = own;
+        builtBlend = others != null;
         DefaultRenderersFactory parts = new DefaultRenderersFactory(app).setEnableDecoderFallback(true)
                 .setExtensionRendererMode(own ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         exo = new ExoPlayer.Builder(app, parts)
-                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(20000, 50000, 1000, 2500).build())
+                .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(builtBlend ? 12000 : 20000, builtBlend ? 20000 : 50000, 1000, 2500).build())
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
                 .setReleaseTimeoutMs(1500)
                 .build();
@@ -328,7 +340,7 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
     private void open(int wanted) {
         mine = wanted;
         boolean own = ownSound || forced;
-        if (exo == null || own != builtOwn) build(own);
+        if (exo == null || own != builtOwn || builtBlend != (others != null)) build(own);
         exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
         main.removeCallbacks(calm);
         beatNow = 0;
@@ -348,7 +360,24 @@ class MediaPlayer3 implements Player, androidx.media3.common.Player.Listener, An
         video.setKeepScreenOn(true);
     }
 
-    private MediaSource source() { return source(app, url, agent, live, hls, new Links()); }
+    private MediaSource source() {
+        MediaSource first = source(app, url, agent, live, hls, new Links());
+        if (others == null || others.length() == 0) return first;
+        java.util.Set<Integer> kept = new java.util.HashSet<Integer>(java.util.Arrays.asList(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT));
+        MediaSource[] all = new MediaSource[others.length() + 1];
+        for (int i = 0; i < others.length(); i++) {
+            JSONObject one = others.optJSONObject(i);
+            java.util.Set<Integer> taken = new java.util.HashSet<Integer>();
+            if (one.optBoolean("son")) taken.add(C.TRACK_TYPE_AUDIO);
+            if (one.optBoolean("texte")) taken.add(C.TRACK_TYPE_TEXT);
+            kept.removeAll(taken);
+            String who = one.optString("agent");
+            all[i + 1] = new androidx.media3.exoplayer.source.FilteringMediaSource(new androidx.media3.exoplayer.source.ShiftedSource(
+                    source(app, one.optString("url"), who.isEmpty() ? Http.AGENT : who, false, false, new Links()), -one.optLong("ms") * 1000), taken);
+        }
+        all[0] = new androidx.media3.exoplayer.source.FilteringMediaSource(first, kept);
+        return new androidx.media3.exoplayer.source.MergingMediaSource(all);
+    }
 
     static MediaSource source(Context app, String url, String agent, boolean live, boolean hls, TransferListener links) {
         Uri address = url.startsWith("/") ? Uri.fromFile(new java.io.File(url)) : Uri.parse(url);

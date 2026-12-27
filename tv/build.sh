@@ -13,7 +13,7 @@ LIBS=$(ls lecteur/libs/*.jar | tr '\n' ':')
 rm -rf build && mkdir -p build/classes build/stubs build/dex
 javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -d build/stubs $(find stubs -name "*.java")
 aapt package ${ESSAI:+--debug-mode} -f -m -J build -M AndroidManifest.xml -S res -A assets -I "$SDK" -F build/a.apk
-javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$SDK" -classpath "build/stubs:$LIBS" -d build/classes build/tv/eclatv/R.java src/tv/eclatv/*.java
+javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$SDK" -classpath "build/stubs:$LIBS" -d build/classes build/tv/eclatv/R.java src/tv/eclatv/*.java src/androidx/media3/exoplayer/source/*.java
 java -cp lecteur/d8.jar com.android.tools.r8.D8 --release --min-api 23 --lib "${ANDROID_JAR:-$SDK}" --output build/dex $(find build/classes -name "*.class") lecteur/libs/*.jar 2> build/d8.txt || { cat build/d8.txt; exit 1; }
 mkdir -p build/dex/lib
 for a in ${ABIS:-armeabi-v7a arm64-v8a}; do cp -r lecteur/jni/$a build/dex/lib/; done

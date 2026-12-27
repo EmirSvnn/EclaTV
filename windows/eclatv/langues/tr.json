@@ -1335,5 +1335,22 @@
 "Plusieurs sources": "Birden fazla kaynak",
 "Sport mieux rangé": "Daha düzenli Spor",
 "EclaTV change de logo, sur la télé et sur le PC.": "EclaTV'nin televizyonda ve bilgisayarda yeni bir logosu var.",
-"Nouveau logo": "Yeni logo"
+"Nouveau logo": "Yeni logo",
+"Calage en cours. Ça peut prendre une ou deux minutes, une seule fois pour ces versions.": "Eşitleniyor. Bir iki dakika sürebilir, bu sürümler için yalnızca bir kez.",
+"Caler et lancer": "Eşitle ve oynat",
+"Ces deux versions n'ont pas le même montage : des scènes sont en plus ou en moins. Choisis une autre version.": "Bu iki sürümün kurgusu aynı değil: bazı sahneler fazla veya eksik. Başka bir sürüm seç.",
+"Ces deux versions ne tournent pas à la même vitesse : le son se décalerait. Choisis une autre version.": "Bu iki sürüm aynı hızda değil: ses kayar. Başka bir sürüm seç.",
+"Cette version a déjà tout : rien à caler.": "Bu sürümde her şey var: eşitlemeye gerek yok.",
+"Composer": "Birleştir",
+"Composer…": "Birleştir…",
+"Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Choisis une version qui a déjà le son ou les sous-titres voulus.": "Aynı anda {0} bağlantı gerekiyor, aboneliğin {1} bağlantıya izin veriyor. İstediğin ses veya altyazıyı içeren bir sürüm seç.",
+"L'image d'une version, le son d'une autre.": "Bir sürümün görüntüsü, diğerinin sesi.",
+"Lancer quand même": "Yine de oynat",
+"Le calage automatique n'a pas marché. Tu peux lancer quand même, puis régler le décalage dans le lecteur.": "Otomatik eşitleme olmadı. Yine de oynatıp farkı oynatıcıda ayarlayabilirsin.",
+"Le son ou les sous-titres de l'autre version ne répondent pas. Il faut peut-être une connexion de plus.": "Diğer sürümün sesi veya altyazısı yanıt vermiyor. Bir bağlantı daha gerekebilir.",
+"Prends l'image d'une version, le son d'une autre, et les sous-titres d'une troisième. EclaTV les cale tout seul.": "Görüntüyü bir sürümden, sesi başka birinden, altyazıyı üçüncüsünden al. EclaTV bunları kendisi eşitler.",
+"Une des versions ne répond pas. Réessaie, ou choisis-en une autre.": "Sürümlerden biri yanıt vermiyor. Tekrar dene veya başka birini seç.",
+"{0} vidéos seront lues en même temps : il faut une bonne connexion Internet.": "{0} video aynı anda okunacak: iyi bir internet bağlantısı gerekir.",
+"Le meilleur de chaque version": "Her sürümün en iyisi",
+"Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer.": "Görüntüyü bir sürümden, sesi başka birinden, altyazıyı üçüncüsünden al. Film sayfasında: Ses ve altyazılar › Birleştir."
 }

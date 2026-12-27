@@ -39,7 +39,7 @@ from eclatv.meta import Info, Meta
 from eclatv.models import Channel, Source, fold
 from eclatv.multi_view import MOST, MultiPage
 from eclatv.phone import PhoneDialog
-from eclatv.player import Player
+from eclatv.player import Blend, Player
 from eclatv.profiles import Manage, ask_code, badge, choose_at_start
 from eclatv.qualities import (QUALITIES, SEPARATOR, QualityDialog, base_name, choose, families, labels, quality,
                               raw)
@@ -449,6 +449,8 @@ class Film:
     tvdb: int = 0
     passages: list | None = None   # d'après TheIntroDB ; None : pas encore demandé
     skipped: set = field(default_factory=set)
+    blend: Blend | None = None     # composé de plusieurs versions
+    pairs: dict = field(default_factory=dict)      # « audio », « sous-titres » → clé du décalage à retenir
 
     @property
     def label(self):
@@ -536,6 +538,7 @@ class Window(QMainWindow):
         self.tap_timer = QTimer(self, singleShot=True)
         self.tap_timer.timeout.connect(self._land)
         self.player.stalled.connect(self.health.cut)
+        self.player.unblended.connect(self._unblended)
         self.player.set_volume(store.volume)
         self._apply_settings()
         self.logos.ready.connect(self.list.viewport().update)
@@ -1668,7 +1671,17 @@ class Window(QMainWindow):
         self._run(f"saison {title.id} {number}", lambda: self.meta.season(tmdb, number, key), done)
 
     # --- Lecture d'un film ou d'un épisode ---
-    def play_film(self, title, episode, episodes, name, restart=False, at=None):
+    def play_blend(self, one, blend, pairs, name, at):
+        """Un film composé : l'image de « one », le son et les sous-titres d'ailleurs."""
+        for key in (one.title.id if one.episode else "", f"{self.loaded_source}:ep:{one.episode.id}" if one.episode else self.vod.key(one.title)):
+            self.wanted.pop(key, None)
+        self.play_film(one.title, one.episode, one.episodes, name, at=at, blend=blend, pairs=pairs)
+
+    def _unblended(self):
+        if self.film and self.film.blend:
+            self._toast(tr("Le son ou les sous-titres de l'autre version ne répondent pas. Il faut peut-être une connexion de plus."))
+
+    def play_film(self, title, episode, episodes, name, restart=False, at=None, blend=None, pairs=None):
         if not self.player.available:
             QMessageBox.warning(self, APP_NAME, tr("VLC 64 bits est nécessaire pour lire les vidéos."))
             return
@@ -1681,9 +1694,12 @@ class Window(QMainWindow):
             return
         key = f"{self.loaded_source}:ep:{episode.id}" if episode else self.vod.key(title)
         start = at if at is not None else 0 if restart else self.store.resume_at(key)
-        tries = self.film.tries if self.film and self.film.key == key else 0
+        again = self.film if self.film and self.film.key == key else None
+        tries = again.tries if again else 0
+        if again and not blend:
+            blend, pairs = again.blend, again.pairs
         self._leave_replay()
-        self.film = Film(self.loaded_source, key, title, name, episode, episodes, start, tries=tries)
+        self.film = Film(self.loaded_source, key, title, name, episode, episodes, start, tries=tries, blend=blend, pairs=pairs or {})
         self._know_film(self.film)
         self._start_film(url, start, tr("Retour à la fiche"))
 
@@ -1730,6 +1746,7 @@ class Window(QMainWindow):
         self.player.wanted = self.wanted.get(key) or self.wanted.get(self.film.title.id if self.film.episode else "", ("", ""))      # et pour l'épisode suivant
         if self.player.wanted[0] == "texts":
             self.player.wanted_text = text_place(self.store.tracks.get(key), self.player.wanted[1])
+        self.player.blend = self.film.blend
         self.player.play(self.playing[1], film=True, start=start)
         self._update_star()
         self._now_line()
@@ -4238,6 +4255,13 @@ class Window(QMainWindow):
             self.old_tracks.add(self.player.tracks(kind)[1])     # VLC ne sait pas retirer l'ancienne version
             self.shift_timer.start()                             # plusieurs clics de suite : un seul fichier
         else:
+            if self.film and self.film.blend:                        # réglé à la main : gardé pour la prochaine fois
+                milliseconds = milliseconds or self.film.blend.auto.setdefault(kind, self.film.blend.shifts.get(kind, 0))
+                self.film.blend.auto.setdefault(kind, self.film.blend.shifts.get(kind, 0))
+                self.film.blend.shifts[kind] = milliseconds
+                if pair := self.film.pairs.get(kind):
+                    self.store.aligned[pair] = -milliseconds
+                    self.save()
             self.player.shift(kind, milliseconds)
 
     def shift_subtitles(self, milliseconds):

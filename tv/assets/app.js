@@ -325,6 +325,7 @@ function evenement(nom, d) {
   if (nom === "video") return videoRecue(d);
   if (nom === "maj") return Maj.recu(d);
   if (nom === "format") return formatRecu(d);
+  if (nom === "calage") return calageRecu(d);
   if (["synchro", "synchroRecue", "appareils", "relie", "sauvegarde"].indexOf(nom) >= 0) return partageRecu(nom, d);
   if (nom === "voyant") return montreVoyant(d);
   if (nom === "mosaique") return multiRecu(d);

@@ -60,6 +60,9 @@ class OldPlayer implements Player, SurfaceHolder.Callback, View.OnLayoutChangeLi
         });
     }
 
+    @Override
+    public boolean blend(String url, String agent, long start, org.json.JSONArray others) { return false; }
+
     public void stop() {
         turn++;
         work.post(new Runnable() {

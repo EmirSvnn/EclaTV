@@ -1,6 +1,9 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.6", [
+    ["Le meilleur de chaque version", "Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer."],
+  ]],
   ["1.0.5", [
     ["Nouveau logo", "EclaTV change de logo, sur la télé et sur le PC."],
   ]],

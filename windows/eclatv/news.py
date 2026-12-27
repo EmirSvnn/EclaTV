@@ -11,6 +11,10 @@ from eclatv.update import numbers
 # La plus récente en premier. Une version se rajoute en haut, avec ses phrases dans « langues ».
 def news() -> dict:
     return {
+        "1.0.6": (
+            (tr("Le meilleur de chaque version"),
+             tr("Prends l'image d'une version, le son d'une autre et les sous-titres d'une troisième. Sur la fiche : Audio et sous-titres › Composer.")),
+        ),
         "1.0.5": (
             (tr("Nouveau logo"),
              tr("EclaTV change de logo, sur la télé et sur le PC.")),

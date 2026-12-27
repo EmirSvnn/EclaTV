@@ -29,7 +29,7 @@ async function litPistes(x, encore1) {
 const voulues = {};                            // série → piste choisie, gardée pour les épisodes suivants
 /* Lance la vidéo, puis choisit la piste dès que le lecteur la connaît. */
 function choisitVoulue(l) {
-  const v = l.veut; if (!v) return;
+  choisitMelange(l); const v = l.veut; if (!v) return;
   const p = l.pistes.find(x => x.genre === v.genre && codeLangue(x.langue) === v.code); if (!p) return;
   l.veut = null; Natif.piste(p.numero, v.genre); l.pistes.forEach(x => { if (x.genre === v.genre) x.choisie = x === p; });
 }
@@ -55,8 +55,10 @@ async function cherchePistes(t, e, episodes) {
   };
   const sons = colonne("son", "Audio", 2.2), textes = colonne("texte", "Sous-titres", 41.2);
   const etat = pose1("doux coupe", 2.2, 35, 75.6, 2, "Recherche des versions…"), jauge = barre(0); jauge.style.cssText = "position:absolute;left:2.2rem;width:75.6rem;top:37.4rem;height:.4rem"; d.b.appendChild(jauge);
-  const actions = boutons(d.b, 2.2, 39, [["Fermer", () => d.ferme()], ["Chercher des sous-titres en ligne", () => { d.ferme(); joue(t, e, episodes, de); const l = enLecture; if (l) l.enLigne = true; }]], 0, 75.6);
+  const ligne = () => { d.ferme(); joue(t, e, episodes, de); const l = enLecture; if (l) l.enLigne = true; };
+  let actions = boutons(d.b, 2.2, 39, [["Fermer", () => d.ferme()], ["Chercher des sous-titres en ligne", ligne]], 0, 75.6);
   vise(actions);
+  const propose = () => { actions.e.remove(); actions = boutons(d.b, 2.2, 39, [["Composer…", () => { d.ferme(); compose(trouves, e, de); }], ["Sous-titres en ligne", ligne], ["Fermer", () => d.ferme()]], 0, 75.6); suite1(actions, {haut: () => sons.objets.length ? sons : textes}); if (!zone || !zone.e.isConnected) vise(actions); };
   function lance1(o, genre) {
     if (o.l.length < 2) { d.ferme(); return joueAvec(o.l[0], genre, o.code, de); }
     const noms = o.l.map(x => nomVersion(x.t));
@@ -91,5 +93,6 @@ async function cherchePistes(t, e, episodes) {
   if (!encore1()) return;
   fini = true; jauge.hidden = true; range1();
   etat.textContent = bloque ? T("Ton abonnement est déjà utilisé : arrête l'enregistrement ou le téléchargement, puis recommence.") : [T(trouves.length > 1 ? "{0} versions lues" : "{0} version lue", trouves.length), muets ? T(muets > 1 ? "{0} n'ont pas répondu" : "{0} n'a pas répondu", muets) : ""].filter(Boolean).join("  ·  ");
+  if (trouves.length > 1) propose();
   if (!bouge1 && zone === actions) vise(sons.objets.length ? sons : textes);
 }

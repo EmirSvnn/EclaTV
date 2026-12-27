@@ -4,12 +4,14 @@ from __future__ import annotations
 import ctypes
 import sys
 import time
+from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from eclatv.i18n import colon, comma, tr
 from eclatv import sources
+from eclatv.align import slaves
 from eclatv.models import Channel
 
 try:
@@ -26,6 +28,16 @@ SOUNDS = {"a52": "Dolby Digital", "ac-3": "Dolby Digital", "eac3": "Dolby Digita
           "mlp": "Dolby TrueHD", "dts": "DTS", "dtsh": "DTS", "mp4a": "AAC", "mpga": "MPEG", "opus": "Opus", "flac": "FLAC"}
 RETRIES = 3
 OPEN_TIMEOUT_MS = 20_000
+
+
+@dataclass
+class Blend:
+    """Un film composé : l'image du premier fichier, le son et les sous-titres d'autres versions."""
+    urls: list = field(default_factory=list)       # les autres fichiers, lus en même temps
+    sound: tuple[int, str] | None = None           # place de la piste parmi toutes celles des fichiers, et langue
+    text: tuple[int, str] | None = None
+    shifts: dict = field(default_factory=dict)     # « audio » et « sous-titres », en millisecondes
+    auto: dict = field(default_factory=dict)       # ce que le calage avait trouvé, avant un réglage à la main
 
 
 class Player(QObject):
@@ -49,6 +61,7 @@ class Player(QObject):
         self.audio_language = self.subtitle_language = ""
         self.wanted = ("", "")              # piste demandée pour ce film : (« sounds » ou « texts », langues)
         self.wanted_text = (-1, ())         # place de ces sous-titres dans le fichier, et noms possibles
+        self.blend: Blend | None = None     # film composé de plusieurs versions
         self.shifts = {"audio": 0, "sous-titres": 0}     # décalages, en millisecondes
         self.rate = 1.0
         self.caching = 1500      # réglables pendant l'utilisation
@@ -128,7 +141,7 @@ class Player(QObject):
         self._tries = 0
         self._zero, self._last = None, 0.0
         self.replay, self.film, self.start = replay, film, start
-        self.shifts = {"audio": 0, "sous-titres": 0}
+        self.shifts = {"audio": 0, "sous-titres": 0, **(self.blend.shifts if film and self.blend else {})}
         self.rate = 1.0
         self.channel = channel
         self._again.stop()
@@ -204,12 +217,18 @@ class Player(QObject):
         if self.available:
             self._jobs.submit(self._media.audio_set_mute, muted)
 
+    def _many(self) -> bool:
+        """Plusieurs fichiers lus ensemble ?"""
+        return bool(self.film and self.blend and self.blend.urls)
+
     def position(self) -> float:
         """Secondes lues depuis l'ouverture du flux."""
+        if self._many() and self._playing_turn != self._turn:
+            return self._last
         if not self.available or not self.channel or self._playing_turn != self._turn:
             return 0.0
         now = self._media.get_time()
-        if now < 0:              # flux fini ou coupé : on garde le dernier point connu
+        if now < 0 or not now and self._many():              # flux fini ou coupé : on garde le dernier point connu
             return self._last
         if self.film:
             self._last = now / 1000
@@ -226,6 +245,12 @@ class Player(QObject):
 
     def seek(self, seconds: float) -> None:
         self._last, self._smooth = seconds, time.monotonic()
+        if self._many():       # VLC cale mal plusieurs fichiers après un saut : on rouvre à cet endroit
+            self._turn += 1
+            self.start = max(0, seconds)
+            self._again.stop()
+            self._settle.start()
+            return
         self._jobs.submit(self._media.set_time, int(seconds * 1000))
 
     def shift(self, kind: str, milliseconds: int) -> None:
@@ -371,6 +396,7 @@ class Player(QObject):
         self._playing_turn = turn
         try:
             direct = self.relay and not self.replay and not self.film
+            others = [sources.plain(u) for u in self.blend.urls] if self.film and self.blend else []
             address = self.relay.open(channel, sources.plain) if direct else sources.plain(channel.url)
             if self.relay and not direct:
                 self.relay.close()
@@ -386,6 +412,8 @@ class Player(QObject):
             options.append(":http-reconnect")
         if not self.hardware:
             options.append(":avcodec-hw=none")
+        if others:
+            options.append(slaves(others))
         if self.film and self.start > 0:
             options.append(f":start-time={self.start:.0f}")
         kind, languages = self.wanted if self.film else ("", "")
@@ -429,6 +457,9 @@ class Player(QObject):
             if self.film and self.wanted[0] == "texts" and self._picked != turn:      # VLC n'allume pas les sous-titres de lui-même
                 for delay in (100, 600, 1500, 3500, 7000):
                     QTimer.singleShot(delay, lambda t=turn: self._jobs.submit(self._pick_text, t) if self.available else None)
+            if self.film and self.blend and self._blended != turn:
+                for delay in (0, 150, 500, 1200, 2500, 5000, 9000):
+                    QTimer.singleShot(delay, lambda t=turn, d=delay: self._jobs.submit(self._mix, t, d == 9000) if self.available else None)
             self.state.emit("lecture")
         elif name == "pause":
             self.state.emit("pause")
@@ -437,6 +468,31 @@ class Player(QObject):
             self.state.emit("fini")
         else:
             self._failed()
+
+    _blended = -1
+    unblended = Signal()         # le son ou les sous-titres de l'autre version ne viennent pas
+
+    def _mix(self, turn: int, last: bool) -> None:
+        """Prend le son et les sous-titres dans les autres fichiers, une seule fois, puis les cale."""
+        blend = self.blend
+        if turn != self._turn or self._blended == turn or not blend:
+            return
+        ready = True
+        for wanted, found, pick in ((blend.sound, self._media.audio_get_track_description, self._media.audio_set_track),
+                                    (blend.text, self._media.video_get_spu_description, self._media.video_set_spu)):
+            if wanted is None:
+                continue
+            rows = [i for i, _ in found() or [] if i != -1]
+            if wanted[0] < len(rows):
+                pick(rows[wanted[0]])
+            else:
+                ready = False
+        self._media.audio_set_delay(self.shifts["audio"] * 1000)
+        self._media.video_set_spu_delay(self.shifts["sous-titres"] * 1000)
+        if ready:
+            self._blended = turn
+        elif last:
+            self.unblended.emit()
 
     _picked = -1
 

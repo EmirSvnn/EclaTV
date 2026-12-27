@@ -1,4 +1,10 @@
-Version 1.0.5, la même sur la télé et sur le PC.
+Version 1.0.6, la même sur la télé et sur le PC.
+
+- **Composer** : l'image d'une version, le son d'une autre et les sous-titres d'une troisième, calés tout seuls. Sur la fiche d'un film ou d'un épisode : Audio et sous-titres › Composer (télé et PC)
+- Il faut une connexion à l'abonnement par version utilisée, et des versions de même vitesse et de même montage. Sinon, EclaTV le dit
+- **Caler le son** à la main dans le lecteur, si besoin (télé et PC)
+
+Arrivé avec la 1.0.5 :
 
 - **Nouveau logo** (télé et PC)
 

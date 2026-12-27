@@ -4,6 +4,9 @@ package tv.eclatv;
 interface Player {
     void play(String url, String agent, long start, boolean direct);
 
+    /** L'image d'un film, avec le son ou les sous-titres d'autres versions : [{url, agent, son, texte, ms}]. Faux : ce lecteur ne sait pas. */
+    boolean blend(String url, String agent, long start, org.json.JSONArray others);
+
     void stop();
 
     /** Attend que le flux soit vraiment fermé : beaucoup d'abonnements n'acceptent qu'une connexion. */

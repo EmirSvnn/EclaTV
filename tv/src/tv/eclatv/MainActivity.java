@@ -305,6 +305,47 @@ public class MainActivity extends Activity {
             player.play(url, agent, (long) (start * 1000), live);
         }
 
+        /** Film composé : l'image de « url », le reste dans « others ». */
+        @JavascriptInterface
+        public boolean compose(String url, String agent, double start, String others) {
+            try {
+                return player.blend(url, agent, (long) (start * 1000), new org.json.JSONArray(others));
+            } catch (org.json.JSONException e) {
+                return false;
+            }
+        }
+
+        private volatile Listener3 ear;
+
+        /** De combien le deuxième film est en retard sur le premier. Répond par « calage ». */
+        @JavascriptInterface
+        public void cale(final int id, String url, String agent, String other, String otherAgent) {
+            finCale();
+            final Listener3 now = ear = new Listener3(MainActivity.this, new String[]{url, other}, new String[]{agent.isEmpty() ? Http.AGENT : agent, otherAgent.isEmpty() ? Http.AGENT : otherAgent},
+                    new Listener3.Steps() {
+                        @Override
+                        public void at(int done, int count) { tell("calage", pack("id", id, "pas", done, "sur", count)); }
+                    });
+            new Thread("calage") {
+                @Override
+                public void run() {
+                    try {
+                        double late = Align.offset(now);
+                        if (!now.stopped()) tell("calage", pack("id", id, "ms", Math.round(late * 1000)));
+                    } catch (Exception e) {
+                        if (!now.stopped()) tell("calage", pack("id", id, "raison", e instanceof Align.Unmatched ? e.getMessage() : "muet"));
+                    }
+                }
+            }.start();
+        }
+
+        @JavascriptInterface
+        public void finCale() {
+            Listener3 now = ear;
+            ear = null;
+            if (now != null) now.stop();
+        }
+
         @JavascriptInterface
         public void arreter() { player.stop(); }
 
