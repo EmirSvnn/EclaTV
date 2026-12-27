@@ -20,10 +20,12 @@
 | **Your sources** | Xtream Codes, M3U playlists, Stalker portals and your own videos with [Jellyfin](https://jellyfin.org) |
 | **TV and PC in sync** | Progress, favourites and categories, through your home network, without an account |
 | **Movies and series** | Ratings, cast, trailers, similar titles, new episodes and a "For you" row |
-| **Sorted your way** | Choose the categories you see, their order and which country comes first |
+| **Sorted your way** | Choose the categories you see, their order and which countries come first |
 | **Live TV** | TV guide, catch-up, live pause, recording, channel numbers |
 | **Sport** | Today's matches and the channels showing them, with an alert before kick-off |
-| **Up to four channels at once** | On PC |
+| **Up to four channels at once** | On the same screen, one with sound |
+| **Intro and credits** | Skipped automatically when [TheIntroDB](https://theintrodb.org) knows the series |
+| **Reminders and regular recordings** | Set from the TV guide |
 | **Clear voices** | Louder speech, quieter music |
 | **Subtitles** | Found online, and easy to put back in sync |
 | **For the family** | One profile each, a kids profile and a parental code |

@@ -1,4 +1,9 @@
-Version 1.0.2, la même sur la télé et sur le PC.
+Version 1.0.3, la même sur la télé et sur le PC.
+
+- **Avance corrigée** : avancer ou reculer dans un film ne fait plus de grands bonds jusqu'à la fin (télé)
+- **Touche enfoncée** : l'avance va doucement, puis plus vite, et la place d'arrivée s'affiche (télé)
+
+Arrivé avec la 1.0.2 :
 
 - **Intro et générique** : EclaTV passe tout seul l'intro et le résumé, et propose l'épisode suivant dès le générique, quand la base gratuite TheIntroDB connaît la série (télé et PC)
 - **Image plus fluide** : la télé se met au rythme des films, à 24, 25 ou 50 Hz. L'écran devient noir une ou deux secondes au début ; ça se coupe dans Réglages › Lecture (télé)

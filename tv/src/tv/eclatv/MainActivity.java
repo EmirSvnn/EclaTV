@@ -136,8 +136,17 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-        if (down) press(name);
+        if (down && event.getRepeatCount() == 0) press(name);
+        else if (down && repeats(name)) page.evaluateJavascript("touche('" + name + "',true)", null);
         return true;
+    }
+
+    /** Touche restée enfoncée : seules celles qui déplacent se répètent. Pause ou retour ne servent qu'une fois. */
+    private static boolean repeats(String name) {
+        switch (name) {
+            case "haut": case "bas": case "gauche": case "droite": case "avance": case "recule": case "chaine+": case "chaine-": return true;
+            default: return false;
+        }
     }
 
     /** Les touches qu'EclaTV ne connaît pas restent à la télé, sauf celles que l'utilisateur a choisies. */

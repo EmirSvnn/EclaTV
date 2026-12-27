@@ -293,7 +293,8 @@ function retour() {
   if (ecran.nom !== "accueil") return va("accueil");
   choix("Quitter EclaTV ?", [["Rester", () => {}], ["Changer de profil", quiRegarde], ["Quitter", () => Natif.quitter()]].filter(x => x[1] !== quiRegarde || profils.length > 1));
 }
-function touche(t) {
+function touche(t, tenu) {
+  appuiTenu = !!tenu;
   if (apprend) return apprend(t);
   if (/^\d$/.test(t)) { if (!dialogue && !multi) chiffre(t); return; }
   if (chiffres && t === "ok") return ouvreNumero();

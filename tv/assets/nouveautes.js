@@ -1,6 +1,10 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.3", [
+    ["Avance corrigée", "Avancer dans un film ne fait plus de grands bonds jusqu'à la fin. Touche enfoncée : ça avance doucement, et tu vois où tu arrives."],
+    ["Plus rapide", "Le démarrage et les grosses listes figent beaucoup moins l'écran."],
+  ]],
   ["1.0.2", [
     ["Intro et générique", "EclaTV passe tout seul l'intro et le résumé, et propose l'épisode suivant dès le générique, quand TheIntroDB connaît la série."],
     ["Image plus fluide", "La télé se met au rythme des films. L'écran devient noir une ou deux secondes au début : ça se coupe dans Réglages › Lecture."],

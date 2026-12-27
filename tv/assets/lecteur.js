@@ -271,9 +271,11 @@ function avancement() {
   l.barre.firstChild.style.width = p + "%"; l.barre.style.setProperty("--p", p + "%");
 }
 function bascule() { const l = enLecture; if (l.live) return pauseDirect(); if (l.etat === "lecture") Natif.pause(true); else if (l.etat === "pause") Natif.pause(false); }
+let appuiTenu = false;                           // la télécommande répète une touche restée enfoncée
 let minuteurSaut = 0, minuteurDit = 0;
-function montreSaut(sens, s) {
-  const e = boiteNumero(); e.textContent = ""; e.appendChild(el("b", "", (sens > 0 ? "+ " : "− ") + (s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + s % 60 : "") : s + " s"))); e.hidden = false;
+function montreSaut(sens, s, vers) {
+  const e = boiteNumero(); e.textContent = ""; e.appendChild(el("b", "", (sens > 0 ? "+ " : "− ") + (s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + s % 60 : "") : s + " s")));
+  if (vers !== undefined) e.appendChild(el("span", "", duree(vers))); e.hidden = false;
   clearTimeout(minuteurDit); minuteurDit = setTimeout(() => { if (!chiffres) e.hidden = true; }, 900);
 }
 function envoieSaut(l) {
@@ -285,16 +287,23 @@ function saute(sens) {
   const l = enLecture;
   if (l.live && !l.garde) { if (sens < 0) avis("Mets d'abord le direct en pause pour pouvoir revenir en arrière."); return; }
   if (l.etat === "ouverture" && !l.replay) return;
-  /* Un appui : 10 s. Deux : 30 s en tout. Ensuite, 30 s de plus à chaque fois. La vidéo ne bouge qu'à la fin. */
-  const suite1 = Date.now() - (l.dernier || 0) < 600 && l.sens === sens; l.elan = suite1 ? l.elan + 1 : 1; l.dernier = Date.now(); l.sens = sens;
-  if (!suite1) l.base = l.garde ? l.garde.vise || vuGarde(l) : l.vise === undefined ? l.place : l.vise;
-  const saut = l.elan === 1 ? R.sautUn : Math.max(R.sautDeux, R.sautUn) * (l.elan - 1), pas = sens * saut; montreSaut(sens, saut);
+  /* Un appui : 10 s. Deux : 30 s en tout. Ensuite, 30 s de plus à chaque fois. La vidéo ne bouge qu'à la fin.
+     Touche tenue : la télécommande répète 20 fois par seconde ; on avance quatre fois par seconde, doucement au début.
+     « l.base » est le début d'un replay : ne pas s'en servir ici. */
+  const ici = Date.now(), tenu = appuiTenu, suite1 = ici - (l.dernier || 0) < 600 && l.sens === sens, fort = Math.max(R.sautDeux, R.sautUn);
+  l.dernier = ici; l.sens = sens;
+  if (!suite1) { l.elan = 0; l.saut = 0; l.tenuDe = 0; l.depart = l.garde ? l.garde.vise || vuGarde(l) : l.vise === undefined ? l.place : l.vise; }
+  if (!tenu) { l.elan++; l.tenuDe = 0; l.saut = l.elan === 1 ? R.sautUn : l.elan === 2 ? fort : l.saut + fort; l.pasQuand = ici; }
+  else if (!suite1 || ici - l.pasQuand >= 250) { l.tenuDe = l.tenuDe || ici; l.elan = Math.max(l.elan, 2); l.saut += ici - l.tenuDe < 3000 ? R.sautUn : fort; l.pasQuand = ici; }
+  const pas = sens * l.saut;
   clearTimeout(minuteurSaut);
   if (l.garde) {
-    const i = JSON.parse(Natif.gardeInfos()); l.garde.vise = Math.max(i.debut, Math.min(i.fin, l.base + pas * 1000));
+    const i = JSON.parse(Natif.gardeInfos()); l.garde.vise = Math.max(i.debut, Math.min(i.fin, l.depart + pas * 1000)); montreSaut(sens, l.saut);
     minuteurSaut = setTimeout(() => { if (enLecture !== l || !l.garde) return; const v = l.garde.vise; l.garde.vise = 0; if (v >= i.fin - 3000) auDirect(); else if (l.garde.etat === "pause") { l.garde.moment = v; avancement(); } else liseGarde(v); }, 600);
   } else {
-    l.vise = Math.max(0, Math.min((l.duree || 1e6) - 5, l.base + pas)); l.place = l.vise;
+    /* En avançant, on s'arrête 30 s avant la fin : la fin ne doit pas arriver par surprise. */
+    const bout = l.duree ? l.duree - (l.depart < l.duree - 30 ? 30 : 5) : 1e6;
+    l.vise = Math.max(0, Math.min(Math.max(bout, 0), l.depart + pas)); l.place = l.vise; montreSaut(sens, l.saut, l.vise);
     minuteurSaut = setTimeout(() => { if (enLecture === l && l.vise !== undefined) envoieSaut(l); }, l.replay ? 900 : 450);
   }
   if (!l.bas) dessineLecteur(true); else { avancement(); clearTimeout(minuteurBas); minuteurBas = setTimeout(cacheBas, 5000); }

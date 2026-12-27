@@ -1309,5 +1309,7 @@
 "rappels enregistrer chaque diffusion": "reminders record every showing",
 "{0} diffusions programmées. EclaTV doit être ouvert à ces heures-là.": "{0} showings scheduled. EclaTV must be open at those times.",
 "{0} min avant": "{0} min before",
-"« |FR| ★ TF1 HD ★ » devient « TF1 HD ». Un clic droit sur une chaîne ou une catégorie permet aussi de la renommer.": "« |FR| ★ TF1 HD ★ » becomes « TF1 HD ». You can also rename a channel or a category with a right-click."
+"« |FR| ★ TF1 HD ★ » devient « TF1 HD ». Un clic droit sur une chaîne ou une catégorie permet aussi de la renommer.": "« |FR| ★ TF1 HD ★ » becomes « TF1 HD ». You can also rename a channel or a category with a right-click.",
+"Le démarrage et les grosses listes figent beaucoup moins l'écran.": "Starting up and long lists freeze the screen much less.",
+"Plus rapide": "Faster"
 }
