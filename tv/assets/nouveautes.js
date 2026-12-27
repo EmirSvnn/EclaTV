@@ -1,6 +1,9 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.5", [
+    ["Nouveau logo", "EclaTV change de logo, sur la télé et sur le PC."],
+  ]],
   ["1.0.4", [
     ["Plusieurs sources", "Ajoute-en autant que tu veux et choisis celle que tu regardes : point vert, elle est active ; point rouge, elle est désactivée."],
     ["Mélanger deux sources", "Dans Réglages › Sources. La principale passe d'abord, l'autre la complète et la remplace si une chaîne ne répond pas."],
