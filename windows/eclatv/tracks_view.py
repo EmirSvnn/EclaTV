@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QLocale, QObject, Qt, Signal
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton, QVBoxLayout
 
-from eclatv import catalog, formats, i18n, sources
+from eclatv import catalog, formats, i18n, mix, sources
 from eclatv.i18n import tr
 from eclatv.models import Source
 
@@ -124,7 +124,7 @@ class TracksDialog(QDialog):
             one = Found(title, self.episode if title is self.title else None, self.episodes if title is self.title else [])
             if self.episode and title is not self.title:
                 try:
-                    one.episodes = catalog.details(self.source, title).episodes
+                    one.episodes = mix.details(self.source, title).episodes
                 except Exception:                    # cette version ne donne pas ses épisodes
                     silent += 1
                     continue
@@ -134,7 +134,7 @@ class TracksDialog(QDialog):
             kept = self.window.store.tracks.get(self.key(one))
             if kept:
                 one.sounds, one.texts = kept[1], kept[2]
-            elif self.window.line_busy(self.source.id):
+            elif self.window.line_busy(mix.of(title.id) or self.source.id):
                 busy = True
                 continue
             else:

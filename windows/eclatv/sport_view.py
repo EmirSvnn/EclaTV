@@ -352,11 +352,15 @@ class SportPage(QWidget):
             idents = {guide.ident(channel)} | {guide.ident(v) for v in window.family(channel)}
             for ident in idents - {""}:
                 by_guide.setdefault(ident, []).append(channel)
+        others = guide.others
         path, shift, now = guide.path, window.guide_shift, time.time()
         self.asking = True
 
         def work():
-            return sport.find(sport.read(path, source, now - 36 * 3600, now + 7 * DAY), by_guide, lines, shift)
+            rows = list(sport.read(path, source, now - 36 * 3600, now + 7 * DAY))
+            for other in others:
+                rows += [(f"{other}~{row[0]}", *row[1:]) for row in sport.read(path, other, now - 36 * 3600, now + 7 * DAY)]
+            return sport.find(rows, by_guide, lines, shift)
 
         def done(events, error):
             if self.stamp is not stamp:
@@ -409,13 +413,14 @@ class SportPage(QWidget):
         count = lambda view: sum(self.fits(e, view) for e in events) or None
         rows = [(tr("En direct"), self.LIVE, count(self.LIVE)), (tr("Direct et 24 h à venir"), self.SOON, count(self.SOON)),
                 (tr("Aujourd'hui"), self.TODAY, count(self.TODAY)), (tr("Demain"), self.TOMORROW, count(self.TOMORROW)),
-                (tr("Toute la semaine"), self.WEEK, count(self.WEEK)), (tr("Mes équipes"), self.TEAMS, count(self.TEAMS)),
-                (tr("Calendrier"), self.CALENDAR, None), (tr("Classements"), self.TABLES, None)]
+                (tr("Toute la semaine"), self.WEEK, count(self.WEEK))]
         found = Counter(e.sport for e in events)
         if found:
             rows.append((tr("Par sport"), None, None))
             order = ["foot", "combat"] + [k for k in sport.NAMES if k not in ("foot", "combat")]
             rows += [(sport.NAMES[k], k, found[k]) for k in order if found[k]]
+        rows += [(tr("Suivi et classements"), None, None), (tr("Mes équipes"), self.TEAMS, count(self.TEAMS)),
+                 (tr("Calendrier"), self.CALENDAR, None), (tr("Classements"), self.TABLES, None)]
         return rows
 
     def choose(self, view):
@@ -477,6 +482,8 @@ class SportPage(QWidget):
             return
         self.fix.setText(tr("★  Suivre une équipe") if self.view == self.TEAMS else tr("Choisir un guide TV"))
         events = [e for e in self.current() if self.fits(e, self.view)]
+        if self.view != self.WEEK:   # le foot, puis les combats, puis le reste ; dans chaque sport, les rediffusions après
+            events.sort(key=lambda e: ({"foot": 0, "combat": 1}.get(e.sport, 2), e.general, e.again))
         words = fold(self.search.text()).split()
         if words:                    # la recherche porte sur toute la semaine
             text = lambda e: fold(" ".join((e.title, e.competition, sport.NAMES.get(e.sport, ""),

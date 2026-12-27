@@ -1,4 +1,12 @@
-Version 1.0.3, la même sur la télé et sur le PC.
+Version 1.0.4, la même sur la télé et sur le PC.
+
+- **Plusieurs sources** : ajoute-en autant que tu veux et choisis celle que tu regardes, avec un point vert ou rouge (télé et PC)
+- **Mélanger deux sources** : un réglage, désactivé au départ. La principale passe d'abord, l'autre la complète et la remplace si une chaîne ne répond pas. Pas de doublons (télé et PC)
+- **Aller à…** : va directement au milieu ou à la fin d'un film, avec le bouton ou les chiffres de la télécommande (télé)
+- **Sport mieux rangé** : en direct, 24 heures et demain en premier ; dedans, le foot, puis la boxe et le MMA, puis les autres sports (télé et PC)
+- **« Quoi de neuf » plus lisible** (télé)
+
+Arrivé avec la 1.0.3 :
 
 - **Avance corrigée** : avancer ou reculer dans un film ne fait plus de grands bonds jusqu'à la fin (télé)
 - **Touche enfoncée** : l'avance va doucement, puis plus vite, et la place d'arrivée s'affiche (télé)

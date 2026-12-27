@@ -1,4 +1,4 @@
-# EclaTV 1.0.3 (anciennement Mirador)
+# EclaTV 1.0.4 (anciennement Mirador)
 
 Lecteur de chaînes, films et séries pour Windows. EclaTV ne fournit aucune chaîne : ajoute tes propres sources.
 
@@ -10,6 +10,14 @@ Pour avoir une icône EclaTV sur ton Bureau, lance ensuite **Mettre sur le Burea
 
 Il faut Python 3.10 ou plus récent et VLC, tous deux en 64 bits.
 Si rien ne s'ouvre, lance **Lancer avec messages.bat** et copie-moi le texte affiché.
+
+## Nouveautés de la 1.0.4
+
+- **Plusieurs sources** : ajoute-en autant que tu veux et choisis celle que tu regardes, avec un point vert ou rouge (télé et PC)
+- **Mélanger deux sources** : un réglage, désactivé au départ. La principale passe d'abord, l'autre la complète et la remplace si une chaîne ne répond pas. Pas de doublons (télé et PC)
+- **Aller à…** : va directement au milieu ou à la fin d'un film, avec le bouton ou les chiffres de la télécommande (télé)
+- **Sport mieux rangé** : en direct, 24 heures et demain en premier ; dedans, le foot, puis la boxe et le MMA, puis les autres sports (télé et PC)
+- **« Quoi de neuf » plus lisible** (télé)
 
 ## Nouveautés de la 1.0.3
 - Même numéro que la télé, où l'avance rapide est corrigée. Rien ne change sur le PC.

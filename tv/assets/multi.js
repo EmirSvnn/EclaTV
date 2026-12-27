@@ -3,10 +3,14 @@
 let multi = null;
 const PLACES = {1: [[0, 0, 1, 1]], 2: [[0, .25, .5, .5], [.5, .25, .5, .5]], 3: [[0, 0, .5, .5], [.5, 0, .5, .5], [.25, .5, .5, .5]], 4: [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]]};
 /* Quatre images à la fois : une qualité moyenne suffit, et la télé suit mieux. */
-const legere = t => { const v = versions(t); return v.find(x => qualite(x.nom).rang <= 1) || v[v.length - 1]; };
-const placeMulti = () => S && S.connexions ? S.connexions - videos.filter(v => v.etat === "actif").length : 4;
+const legere = t => {
+  let v = siennes(t); if (S && S.par && prises(srcDe(v[0].id)) >= ((compteDe(v[0]) || {}).connexions || 99)) { const w = versions(t).filter(x => srcDe(x.id) !== srcDe(v[0].id)); if (w.length) v = w; }      // l'autre source a peut-être une connexion libre
+  return v.find(x => qualite(x.nom).rang <= 1) || v[v.length - 1]; };
+/* Chaque source a ses propres connexions : à plusieurs, on en cumule. */
+const placeMulti = () => !S ? 4 : (S.par ? [courante].concat(Array.from(S.autres.keys())) : [courante]).reduce((n, id) => { const c = S.par ? S.par(id) : S; return n + (c && c.connexions ? Math.max(0, c.connexions - videos.filter(v => v.etat === "actif" && srcVideo(v) === id).length) : 4); }, 0);
+const complete = (t, sauf) => { const v = legere(t), c = compteDe(v), oui = !!(c && c.connexions) && prises(srcDe(v.id), sauf) >= c.connexions; if (oui) avis(sources.length > 1 ? T("{0} permet {1} chaînes en même temps.", nomSource(srcDe(v.id)), c.connexions) : T("Ton abonnement permet {0} chaînes en même temps.", c.connexions)); return oui; };
 function ouvreMulti(t, rangs) {
-  if (S && S.connexions && placeMulti() < 2) return avis(S.connexions < 2 ? "Ton abonnement ne permet qu'une chaîne à la fois." : "Un enregistrement ou un téléchargement utilise déjà ton abonnement.");
+  if (S && placeMulti() < 2) return avis(S.connexions < 2 ? "Ton abonnement ne permet qu'une chaîne à la fois." : "Un enregistrement ou un téléchargement utilise déjà ton abonnement.");
   if (enLecture) arrete();
   multi = {cases: [], i: 0, avant: zone, tour: 0};
   document.body.classList.add("video"); const e = el("div"); e.id = "multi"; document.body.appendChild(e);
@@ -48,12 +52,12 @@ function multiRecu(d) {
 async function choisitChaine(prend) {
   const {liste} = await lignesTV(), g = await groupes("tv"), dans = (nom, l) => [nom, () => l.length ? choix(nom, l.map(t => [t.nom, () => prend(t, l), (enCeMoment(t) || {}).nom ? enCeMoment(t).nom.slice(0, 26) : ""])) : avis("Aucune chaîne ici."), l.length];
   if (!multi) return;
-  choix("Choisir une chaîne", [dans(T("Favoris"), mesFavoris("tv"))].concat(g.map(x => dans(x.nom, liste.filter(t => t.groupe === x.id)))).filter(x => x[2]));
+  choix("Choisir une chaîne", [dans(T("Favoris"), mesFavoris("tv"))].concat(g.map(x => dans(x.nom, liste.filter(t => dansGroupe(t, x.id))))).filter(x => x[2]));
 }
 function menuMulti() {
   const m = multi, c = m.cases[m.i], l = [];
-  if (m.cases.length < 4) l.push(["Ajouter une chaîne", () => m.cases.length >= placeMulti() ? avis(T("Ton abonnement permet {0} chaînes en même temps.", S.connexions)) : choisitChaine((t, r) => ajouteCase(t, r))]);
-  l.push(["Voir en grand", () => { const {t, rangs} = c; fermeMulti(); direct(t, prefere(t), rangs); }], ["Changer de chaîne", () => choisitChaine((t, r) => metChaine(c, t, r))]);
+  if (m.cases.length < 4) l.push(["Ajouter une chaîne", () => m.cases.length >= placeMulti() ? avis(T("Ton abonnement permet {0} chaînes en même temps.", placeMulti())) : choisitChaine((t, r) => { if (!complete(t)) ajouteCase(t, r); })]);
+  l.push(["Voir en grand", () => { const {t, rangs} = c; fermeMulti(); direct(t, prefere(t), rangs); }], ["Changer de chaîne", () => choisitChaine((t, r) => { if (!complete(t, c)) metChaine(c, t, r); })]);
   if (c.etat === "erreur") l.push(["Réessayer", () => { c.essai = 0; lanceCase(c); }]);
   if (m.cases.length > 1) l.push(["Retirer cette chaîne", () => { Natif.multiArrete(c.k); m.cases.splice(m.i, 1); choisitCase(Math.min(m.i, m.cases.length - 1)); }]);
   l.push(["Quitter le multi-écran", fermeMulti]); choix(c.t.nom, l);

@@ -1,7 +1,7 @@
 "use strict";
 /* Des noms plus propres, et ceux que tu choisis. Le nom de la source reste dans « reel » : le guide, les pays et la synchronisation s'en servent. */
 let nomsChoisis = null;
-const mesNoms = () => nomsChoisis = nomsChoisis || garde.lit("noms:" + courante, {});
+const mesNoms = () => nomsChoisis = nomsChoisis || litPartout("noms");
 const DECOR = /[\u2190-\u21ff\u2300-\u23ff\u2500-\u27bf\u2900-\u297f\u2b00-\u2bff\ufe0f\u200d]|\ud83c[\udf00-\udfff]|\ud83d[\udc00-\udeff]|\ud83e[\udd00-\uddff]/g;
 const estPays = c => PAYS_CAT.some(p => p[2].test(c)) || Object.prototype.hasOwnProperty.call(SIGLES, c);
 const deborde = n => lisible(n).replace(DECOR, " ").replace(/([#*=_~+|-])\1+/g, " ").replace(/\s+/g, " ").trim();
@@ -22,7 +22,7 @@ function nommeChaine(t) {
   const m = mesNoms(), brut = t.reel || t.nom, v = (t.versions || [t]).find(x => m["tv:" + x.id]);
   t.reel = brut; t.nom = v ? m["tv:" + v.id] : R.propre ? nomPropre(brut) : brut; return t;
 }
-function rangeNoms() { garde.ecrit("noms:" + courante, mesNoms()); visibles = {}; rayons = {}; rencontres = null; guides.clear(); delete memoire.accueil; }
+function rangeNoms() { ecritPartout("noms", mesNoms()); visibles = {}; rayons = {}; rencontres = null; guides.clear(); delete memoire.accueil; }
 async function renomme(cles1, brut, vu, apres) {
   const n = await saisie("Nouveau nom (vide : celui de la source)", vu); if (n === null) return;
   const m = mesNoms(), v = n.trim().slice(0, 80); cles1.forEach(k => { if (v && v !== brut) m[k] = v; else delete m[k]; });

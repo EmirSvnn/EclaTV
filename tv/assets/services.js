@@ -128,7 +128,7 @@ class Biblio {
     return b;
   }
   ajoute(m, k, t) { const l = m.get(k); if (l) l.push(t); else m.set(k, [t]); }
-  choisit(l) { const m = t => (t.image ? 0 : 2) + (DE_CHEZ_MOI[langueApp].test(t.brut || t.nom) || DE_CHEZ_MOI[langueApp].test(this.groupes[t.groupe] || "") ? 0 : 1); return l.slice().sort((a, b) => m(a) - m(b))[0]; }
+  choisit(l) { const m = t => (t.double ? 8 : 0) + (t.image ? 0 : 2) + (DE_CHEZ_MOI[langueApp].test(t.brut || t.nom) || DE_CHEZ_MOI[langueApp].test(this.groupes[t.groupe] || "") ? 0 : 1); return l.slice().sort((a, b) => m(a) - m(b))[0]; }
   image(t) {                                   // la meilleure image parmi toutes les versions : « 4K HDR »
     if (!this.tops.has(t.id)) { const n = q => (/4K/.test(q) ? 4 : 0) + (/HDR|Vision/.test(q) ? 2 : 0) + (/Vision/.test(q) ? 1 : 0); this.tops.set(t.id, this.versions(t).map(x => laMarque(x).image).sort((a, b) => n(b) - n(a))[0] || ""); }
     return this.tops.get(t.id);
@@ -152,7 +152,7 @@ class Biblio {
     return flous.length ? this.choisit(flous) : null;
   }
   parmi(resultats) { const vus = new Set(), l = []; resultats.forEach(r => { const t = this.trouve(r); if (t && !vus.has(t)) { vus.add(t); if (r.note) t.note = Math.round(r.note * 10) / 10; l.push(t); } }); return l; }
-  unique(l, n) { const vus = new Set(), r = []; for (const t of l) { const k = t.tmdb || t.cle + t.an; if (!vus.has(k)) { vus.add(k); r.push(t); if (r.length >= (n || 120)) break; } } return r; }
+  unique(l, n) { const vus = new Set(), r = []; for (const t of l) { if (t.double) continue; const k = t.tmdb || t.cle + t.an; if (!vus.has(k)) { vus.add(k); r.push(t); if (r.length >= (n || 120)) break; } } return r; }
 }
 
 /* --- Süper Lig : le calendrier seul, du domaine public (openfootball). Aucun service gratuit n'a ses scores à jour. --- */

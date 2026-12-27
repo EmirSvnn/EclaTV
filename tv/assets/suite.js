@@ -154,7 +154,7 @@ function guetteEpisodes() {
     for (const f of l) {
       const t = m.get(f.id); if (!t) continue;
       const k = c[t.id];
-      if (!k || (t.date || 0) > (k.date || 0) || s.s.genre !== "xtream") {
+      if (!k || (t.date || 0) > (k.date || 0) || (compteDe(t) || s).s.genre !== "xtream") {
         if (lus >= 12 || S !== s) { if (k && k.neuf) r.push(t); continue; }      // le reste au prochain passage
         lus++; let d; try { d = await s.details(t); } catch (e) { continue; }
         const n = d.episodes.length; c[t.id] = k ? {n: k.n, date: t.date || 0, neuf: Math.max(0, n - k.n)} : {n, date: t.date || 0, neuf: 0};
@@ -179,7 +179,9 @@ async function parNumero(n) {
   return liste.some(t => versions(t).some(v => v.numero > 0)) ? null : liste[n - 1] || null;      // une liste sans numéros : la place dans la liste
 }
 function chiffre(c) {
-  if (!S || S.s.genre === "jellyfin" || enLecture && !enLecture.live) return;
+  const f = enLecture;                         // dans un film, 5 va au milieu, 9 vers la fin
+  if (f && !f.live) { if (f.duree && f.etat !== "ouverture") { vaA(f, f.duree * c / 10); boiteNumero().textContent = ""; boiteNumero().appendChild(el("b", "", c * 10 + " %")); boiteNumero().appendChild(el("span", "", duree(f.place))); boiteNumero().hidden = false; clearTimeout(minuteurDit); minuteurDit = setTimeout(() => { if (!chiffres) boiteNumero().hidden = true; }, 1500); } return; }
+  if (!S || S.s.genre === "jellyfin") return;
   chiffres = (chiffres + c).slice(-5); const vu = chiffres, e = boiteNumero(); e.textContent = ""; e.hidden = false; e.appendChild(el("b", "", vu)); const nom = el("div", "coupe", ""); e.appendChild(nom);
   parNumero(+vu).then(t => { if (chiffres === vu) nom.textContent = t ? t.nom : T("Aucune chaîne à ce numéro"); }).catch(() => {});
   clearTimeout(minuteurChiffres); minuteurChiffres = setTimeout(ouvreNumero, 1900);
@@ -191,7 +193,3 @@ async function ouvreNumero() {
   if (t && !dialogue) direct(t, prefere(t), (enLecture && enLecture.rangs && enLecture.rangs.indexOf(t) >= 0 ? enLecture.rangs : (await lignesTV()).liste));
 }
 
-/* --- Changer de source d'un geste --- */
-function changeSource() {
-  choix("Tes sources", sources.map(s => [s.nom, () => { if (s.id !== courante) ouvre(s.id); }, s.id === courante ? "✓" : {xtream: "Xtream", m3u: "M3U", stalker: "Stalker", jellyfin: "Jellyfin"}[s.genre]]).concat([["Ajouter une source", ajoute]]), Math.max(0, sources.findIndex(s => s.id === courante)));
-}

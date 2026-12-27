@@ -289,6 +289,8 @@ def find(rows, channels: dict[str, list[Channel]], lines: list[Channel], shift: 
         earlier = any(o.sport == event.sport and 0 < event.start - o.start < 30 * 3600 and event.start >= o.stop - 600
                       and (same_sides(pair, p) if pair else not p and _same_name(words, w)) for clue in clues
                       for o, p, w in recent.get(clue, ()))
+        if event.sport == "foot" and (said := kind(fold(event.competition))):
+            event.sport = said                   # « South Africa – England », mais « Test Cricket »
         event.again = all(marked) or earlier
         seen = set()
         for show, repeated in zip(shows, marked):

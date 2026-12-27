@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from eclatv.i18n import tr
-from eclatv import APP_NAME, OLD_NAME, reserve
+from eclatv import APP_NAME, OLD_NAME, mix, reserve
 from eclatv.models import Channel, Source, fold
 
 RECENT_LIMIT = 30
@@ -39,6 +39,7 @@ DEFAULTS = {
     "one_click": True,        # un clic lance la chaîne, sinon un double-clic
     "health": "utile",        # voyant de connexion : "utile", "toujours" ou "jamais"
     "merge_quality": True,    # « Une HD » et « Une FHD » sur une seule ligne
+    "mix_sources": False,     # deux sources ensemble : une principale, une en complément
     "ask_quality": True,      # demander laquelle à l'ouverture
     "quality": 2,             # qualité préférée : 0 SD, 1 HD, 2 FHD, 3 4K
     "hide_separators": True,  # lignes décoratives des listes, comme « ##### SPORT ##### »
@@ -186,6 +187,8 @@ class Store:
         self.favorites: list[str] = []    # « idSource:idChaîne »
         self.recents: list[str] = []
         self.current_source = ""
+        self.mixed: tuple = ()                # sources ajoutées à la principale
+        mix.find = self.source
         self.volume = 80
         self.settings = dict(DEFAULTS)
         self.progress: dict[str, dict] = {}   # clé → position, durée, date, vu, série
@@ -237,6 +240,8 @@ class Store:
             self.profiles = [Profile(**item) for item in saved.get("profiles", [])] or self.profiles
         except (TypeError, ValueError, AttributeError):
             self._set_aside("reglages.bin")
+        if self.sources and not any(s.active for s in self.sources):
+            (self.source(self.current_source) or self.sources[0]).active = True
         if not (self.folder / "profil-principal.bin").exists():
             self._from_older(saved)
         wanted = saved.get("profile", "")
@@ -274,7 +279,51 @@ class Store:
 
     def _open_profile(self) -> None:
         for name, value in self._profile_file(self.profile).items():
-            setattr(self, name, value)
+            setattr(self, name, self._inside(value))
+
+    # --- Sources mélangées ---
+    OWN = ("fixes", "names", "volumes", "covers", "intros", "tracks")
+
+    def _turn(self, value, change, ids):
+        """Change les clés d'une étagère : liste de clés, table, ou liste de rappels."""
+        if isinstance(value, dict):
+            return {change(k): {**v, "s": change(v["s"])} if isinstance(v, dict) and v.get("s") else v for k, v in value.items()}
+        return [change(v) if isinstance(v, str) else ids(v) if isinstance(v, dict) and "source" in v and "id" in v else v for v in value]
+
+    def _inside(self, value):
+        if not self.mixed:
+            return value
+        base = self.current_source
+        return self._turn(value, lambda k: mix.local(k, base, self.mixed),
+                          lambda r: {**r, "source": base, "id": f"{r['source']}~{r['id']}"} if r["source"] in self.mixed else r)
+
+    def _outside(self, value):
+        if not self.mixed:
+            return value
+        return self._turn(value, mix.real, lambda r: {**r, "source": mix.of(r["id"]) or r["source"], "id": mix.bare(r["id"])})
+
+    def set_mix(self, base: str, others) -> None:
+        """Choisit la source principale et celles qui s'y ajoutent."""
+        others = tuple(others)
+        if (base, others) == (self.current_source, self.mixed):
+            return
+        names = self.SHELF + self.OWN
+        kept = {n: self._outside(getattr(self, n)) for n in names}
+        self.current_source, self.mixed = base, others
+        for name in names:
+            setattr(self, name, self._inside(kept[name]))
+
+    def adopt(self, source_id: str) -> None:
+        """Une source rejoint les autres : ses catégories masquées, verrouillées ou renommées le restent."""
+        base, start = self.current_source, source_id + ":"
+        if not base or base == source_id:
+            return
+        move = lambda key: base + ":" + key[len(start):]
+        for table, sign in ((self.locks, ":groupe:"), (self.names, ":g:")):
+            for key in [k for k in table if k.startswith(start) and sign in k]:
+                table.setdefault(move(key), table[key])
+        for profile in self.profiles:
+            profile.hidden += [move(k) for k in profile.hidden if k.startswith(start) and ":groupe:" in k and move(k) not in profile.hidden]
 
     def _profile_file(self, profile: Profile) -> dict:
         data = self._read(f"profil-{profile.id}.bin")
@@ -291,12 +340,12 @@ class Store:
 
     def library(self, profile: Profile) -> dict:
         """Reprises, favoris et ordres d'un profil, ouvert ou non."""
-        return {n: getattr(self, n) for n in self.SHELF} if profile is self.profile else self._profile_file(profile)
+        return {n: self._outside(getattr(self, n)) for n in self.SHELF} if profile is self.profile else self._profile_file(profile)
 
     def put_library(self, profile: Profile, shelf: dict) -> None:
         if profile is self.profile:
             for name in self.SHELF:
-                setattr(self, name, shelf[name])
+                setattr(self, name, self._inside(shelf[name]))
             self.save_library()
         else:
             self._write(f"profil-{profile.id}.bin", {n: shelf[n] for n in self.SHELF})
@@ -395,8 +444,8 @@ class Store:
             "graphite": True, "app": APP_NAME, "given": self.given,
             "sources": [s.to_dict() for s in self.sources],
             "current_source": self.current_source, "volume": self.volume,
-            "settings": self.settings, "names": self.names, "locks": self.locks, "code": self.code,
-            "fixes": self.fixes, "covers": self.covers, "tracks": dict(sorted(self.tracks.items(), key=lambda x: x[1][0])[-900:]), "intros": dict(list(self.intros.items())[-500:]), "volumes": self.volumes, "choices": self.choices, "profile": self.profile.id,
+            "settings": self.settings, "names": self._outside(self.names), "locks": self.locks, "code": self.code,
+            "fixes": self._outside(self.fixes), "covers": self._outside(self.covers), "tracks": dict(sorted(self._outside(self.tracks).items(), key=lambda x: x[1][0])[-900:]), "intros": dict(list(self._outside(self.intros).items())[-500:]), "volumes": self._outside(self.volumes), "choices": self.choices, "profile": self.profile.id,
             "profiles": [asdict(p) for p in self.profiles]})
 
     # --- Films et séries ---
@@ -404,7 +453,7 @@ class Store:
         if len(self.progress) > PROGRESS_LIMIT:
             newest = sorted(self.progress, key=lambda k: self.progress[k]["t"])[-PROGRESS_LIMIT:]
             self.progress = {k: self.progress[k] for k in newest}
-        self._write(f"profil-{self.profile.id}.bin", {n: getattr(self, n) for n in self.SHELF})
+        self._write(f"profil-{self.profile.id}.bin", {n: self._outside(getattr(self, n)) for n in self.SHELF})
 
     def mark(self, key: str, position: float, duration: float, seen: bool, series: str = "") -> None:
         self.progress[key] = {"p": round(position), "d": round(duration), "t": round(time.time()),
@@ -464,6 +513,7 @@ class Store:
         return next((s for s in self.sources if s.id == source_id), None)
 
     def remove_source(self, source_id: str) -> None:
+        self.set_mix(self.current_source, ())
         prefix = source_id + ":"
         self.sources = [s for s in self.sources if s.id != source_id]
         gone = lambda key: key.startswith(prefix)
@@ -488,7 +538,7 @@ class Store:
         for name in ("chaines", "films"):
             (self.folder / f"{name}-{source_id}.bin").unlink(missing_ok=True)
         if self.current_source == source_id:
-            self.current_source = self.sources[0].id if self.sources else ""
+            self.current_source = next((s.id for s in self.sources if s.active), self.sources[0].id if self.sources else "")
         self.save()
 
     def toggle_favorite(self, key: str) -> bool:

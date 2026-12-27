@@ -33,7 +33,7 @@ function compare(m, la, avant, date) {
   (avant || []).forEach(k => { if (!la.has(k) && m[k] && m[k][1]) m[k] = [maintenant, 0]; });
 }
 async function releve(s, p) {
-  const h = cleSource(s), n = cleProfil(p), e = coin(partage.etat, h, n), i = partage.ici[h + n] = Object.assign({f: [], m: [], o: {}, q: {}, a: {}}, partage.ici[h + n]), S1 = S && courante === s.id ? S : null;
+  const h = cleSource(s), n = cleProfil(p), e = coin(partage.etat, h, n), i = partage.ici[h + n] = Object.assign({f: [], m: [], o: {}, q: {}, a: {}}, partage.ici[h + n]), S1 = S && courante === s.id ? S.base || S : null;
   const r = garde.lit(tiroir("reprises", s, p), {}), f = garde.lit(tiroir("favoris", s, p), {}), m = garde.lit(tiroir("masques", s, p), {}), o = garde.lit(tiroir("ordre", s, p), {});
   Object.keys(r).forEach(k => {
     const x = r[k]; let c = k, serie = x.s ? "serie:" + x.s : "";
@@ -72,14 +72,14 @@ async function pose1(s, p) {
   /* Tout ce qui se charge est chargé avant de lire tes reprises : rien de ce que tu fais entre-temps n'est écrasé. */
   const lus = {};
   for (let tour = 0; tour < 3; tour++) {
-    const manque = new Set(), c = pose2(s, p, lus, manque), S1 = S && courante === s.id ? S : null;
+    const manque = new Set(), c = pose2(s, p, lus, manque), S1 = S && courante === s.id ? S.base || S : null;
     if (c || !S1) return c;
-    for (const g of manque) lus[g] = g[0] === "g" ? await S1.groupes(g.slice(1)).catch(() => []) : new Map([].concat(...(g === "tv" ? (await lignesTV().catch(() => ({liste: []}))).liste : await tout(g).catch(() => [])).map(t => (t.versions || [t]).map(v => [cleNeutre(s, v), t]))));
+    for (const g of manque) lus[g] = g[0] === "g" ? await S1.groupes(g.slice(1)).catch(() => []) : new Map([].concat(...(g === "tv" ? (await lignesTV().catch(() => ({liste: []}))).liste : await tout(g).catch(() => [])).map(t => (t.versions || [t]).filter(v => srcDe(v.id) === s.id).map(v => [cleNeutre(s, v), srcDe(t.id) === s.id ? t : v]))));
   }
   return false;
 }
 function pose2(s, p, lus, manque) {
-  const h = cleSource(s), n = cleProfil(p), e = (partage.etat[h] || {})[n], S1 = S && courante === s.id ? S : null; if (!e) return false;
+  const h = cleSource(s), n = cleProfil(p), e = (partage.etat[h] || {})[n], S1 = S && courante === s.id ? S.base || S : null; if (!e) return false;
   const i = JSON.parse(JSON.stringify(Object.assign({f: [], m: [], o: {}, q: {}, a: {}}, partage.ici[h + n])));
   const cles1 = ["reprises", "favoris", "masques", "ordre"].map(x => tiroir(x, s, p)), [r, f, m, o] = cles1.map(k => garde.lit(k, {})); let cr = 0, cf = 0, cm = 0, co = 0;
   const prends = (g, rien) => { if (S1 && !lus[g]) manque.add(g); return lus[g] || rien; }, cherche1 = g => prends(g, new Map()), groupesDe = g => prends("g" + g, []);
@@ -127,7 +127,7 @@ function pose2(s, p, lus, manque) {
   if (manque.size) return null;
   partage.ici[h + n] = i;
   [[cr, r], [cf, f], [cm, m], [co, o]].forEach((x, k) => { if (x[0]) garde.ecrit(cles1[k], x[1]); });
-  if (S1 && p === profil) charge();
+  if ((S1 || s.active && S && S.par) && p === profil) charge();
   return {tout: cr + cf + cm + co, rangs: cm + co};
 }
 /* Relit puis pose, sans perdre ce que tu fais pendant ce temps. */

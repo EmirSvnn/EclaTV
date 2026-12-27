@@ -33,7 +33,7 @@ const regles = () => garde.lit(place0("regles"), []);
 const cleRegle = r => r.id + "|" + plat(r.nom);
 const regleDe = (t, p) => regles().find(r => plat(r.nom) === plat(p.nom) && versions(t).some(v => v.id === r.id));
 /* L'abonnement a-t-il encore une connexion à ce moment-là ? */
-const horairePris = (de, a) => !!(S && S.connexions) && videos.filter(v => v.source === courante && v.direct && (v.etat === "prevu" || v.etat === "actif") && v.de < a && v.fin > de).length >= S.connexions;
+const horairePris = (de, a, t) => { const c = compteDe(t), src = srcDe(t.id); return !!(c && c.connexions) && videos.filter(v => srcVideo(v) === src && v.direct && (v.etat === "prevu" || v.etat === "actif") && v.de < a && v.fin > de).length >= c.connexions; };
 let reglesEnCours = false;
 async function suitRegles() {
   if (!S || reglesEnCours || !regles().length) return 0;
@@ -46,7 +46,7 @@ async function suitRegles() {
       r.faits = (r.faits || []).filter(x => x > maintenant - 86400);
       p.filter(x => x.de > maintenant - 120 && plat(x.nom) === plat(r.nom) && !r.faits.some(y => Math.abs(y - x.de) < 600)).forEach(x => {
         const deja = videos.some(v => v.source === courante && Math.abs(v.de + 60 - x.de) < 600 && versions(t).some(y => y.id === v.chaine));
-        if (!deja) { if (horairePris(x.de - 60, x.a + 300)) return; const v = prevoit(t, x.nom, x.de - 60, x.a + 300); if (!v) return; v.regle = cleRegle(r); n++; }
+        if (!deja) { if (horairePris(x.de - 60, x.a + 300, prefere(t))) return; const v = prevoit(t, x.nom, x.de - 60, x.a + 300); if (!v) return; v.regle = cleRegle(r); n++; }
         r.faits.push(x.de);
       });
     }

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import (QAbstractListModel, QEvent, QKeyCombination, QModelIndex, QObject, QPoint, QRect,
                             QRunnable, QSize, Qt, QStandardPaths, QThreadPool, QTimer, QUrl, Signal)
-from PySide6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QImage, QKeySequence, QPainter,
+from PySide6.QtGui import (QAction, QColor, QCursor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter,
                            QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget,
@@ -25,13 +25,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
 
 from eclatv.i18n import colon, comma, tr
 from eclatv import share
-from eclatv.categories_view import Categories, arrange
+from eclatv.categories_view import Categories, arrange, country
 from eclatv.moves import ClickSlider, Mover
 from eclatv.names import clean_channel, clean_group
 from eclatv.news import News, since
 from eclatv.share import Share
 from eclatv.tracks_view import text_place, wide
-from eclatv import APP_NAME, VERSION, catalog, discover, formats, jellyfin, passages, replay, sources, stalker, subtitles
+from eclatv import APP_NAME, VERSION, catalog, mix, discover, formats, jellyfin, passages, replay, sources, stalker, subtitles
 from eclatv.discover import Rows
 from eclatv.epg import Guide, backup_country
 from eclatv.guide_view import GuidePanel, ProgrammeCard, clock
@@ -477,6 +477,8 @@ class Window(QMainWindow):
         self.setMinimumSize(980, 600)
         self.channels: list[Channel] = []        # ce que ce profil peut voir
         self.all_channels: list[Channel] = []
+        self.parts: dict[str, list[Channel]] = {}     # source active → ses propres chaînes
+        self.vod_parts, self.silent = {}, {}
         self.unlocked = False                    # code tapé : catégories verrouillées visibles
         self.search_keys: dict[str, str] = {}
         self.loaded_source = ""
@@ -1046,8 +1048,8 @@ class Window(QMainWindow):
 
             def work(title=title, name=name, year=year, tmdb=tmdb):
                 info = self.meta.lookup(title.kind, name, year, tmdb, *keys)
-                if not info.tmdb and copy.kind == "xtream":      # sans clé : ce que dit la source
-                    own = catalog.details(copy, title)
+                if not info.tmdb and self.source_of(title).kind == "xtream":      # sans clé : ce que dit la source
+                    own = mix.details(copy, title)
                     info = Info(year=own.year, plot=own.plot, genres=own.genres, backdrop=own.backdrop,
                                 minutes=own.seconds // 60)
                 return info
@@ -1257,22 +1259,22 @@ class Window(QMainWindow):
 
     def ask_news(self):
         source, profile = self.store.source(self.loaded_source), self.store.profile
-        if not source or source.kind == "m3u" or self.titles_of != source.id:       # une liste M3U devrait être relue en entier
+        if not source or self.titles_of != source.id:
             return
-        rows, table = self.followed(), self.store.followed
+        rows, table = [t for t in self.followed() if self.source_of(t).kind != "m3u"], self.store.followed      # une liste M3U devrait être relue en entier
         place = source.id, profile.id, tuple(sorted(t.id for t in rows))
         if not rows or time.time() - self.looked.get(place, 0) < 3600:
             return
         self.looked = {place: time.time()}
-        dated = source.kind == "xtream"
-        due = [t for t in rows if not (old := table.get(f"{source.id}:serie:{t.id}")) or not dated or t.added > old.get("at", 0)][:12]
+        dated = lambda t: self.source_of(t).kind == "xtream"
+        due = [t for t in rows if not (old := table.get(f"{source.id}:serie:{t.id}")) or not dated(t) or t.added > old.get("at", 0)][:12]
         copy = Source(**source.to_dict())
 
         def work():
             found = {}
             for title in due:
                 try:
-                    found[title.id] = title.added, len(catalog.details(copy, title).episodes)
+                    found[title.id] = title.added, len(mix.details(copy, title).episodes)
                 except sources.SourceError:
                     continue
             return found
@@ -1388,24 +1390,50 @@ class Window(QMainWindow):
     # --- Films et séries ---
     def _open_catalog(self):
         source = self.store.source(self.loaded_source)
-        if self.titles_of != self.loaded_source:
-            self.titles = []
-            self.titles_of = self.loaded_source
+        sign = tuple(s.id for s in self.active_sources())
+        if self._titles_stale():
+            self.titles, self.vod_parts = [], {}
+            self.titles_of, self.titles_mix = self.loaded_source, sign
             self.vod_error = ""
-            if source and source.vod_at:
-                name = source.id
+            ready = [s.id for s in self.active_sources() if s.vod_at]
+            if source and ready:
+
+                def work():
+                    return {i: self._mixed(i, catalog.unpack(self.store.load_titles(i))) for i in ready}
 
                 def done(result, error):
-                    if self.titles_of == name:
-                        self.titles = result or []
+                    if self.titles_mix == sign:
+                        self.vod_parts = {**(result or {}), **self.vod_parts}
+                        self._join_titles()
                         self._show_catalog()
                         self._refresh_catalog()
-                self._run(f"ouverture films {name}",
-                          lambda: catalog.unpack(self.store.load_titles(name)), done)
+                self._run(f"ouverture films {sign}", work, done)
                 self._show_catalog()
                 return
         self._show_catalog()
         self._refresh_catalog()
+
+    titles_mix: tuple = ()
+    vod_parts: dict = {}         # source → ses films et séries
+
+    def _titles_stale(self):
+        sign = tuple(s.id for s in self.active_sources())
+        return self.titles_of != self.loaded_source or self.titles_mix != sign and (len(sign) > 1 or bool(self.titles_mix))
+
+    def _mixed(self, source_id, rows):
+        return rows if source_id == self.loaded_source else mix.wrap(source_id, rows)
+
+    def _join_titles(self):
+        self.titles = [t for s in self.active_sources() for t in self.vod_parts.get(s.id, [])]
+        self.doubles = set()
+        if self.store.mixed:                 # une seule affiche ; l'autre version reste proposée sur la fiche
+            named = lambda t: (t.kind, *(lambda c: (fold(c[0]), c[1] or t.year))(catalog.clean(t.name)))
+            mine = self.vod_parts.get(self.loaded_source, [])
+            known, numbers = set(map(named, mine)), {(t.kind, t.tmdb) for t in mine if t.tmdb}
+            self.doubles = {(t.kind, t.id) for i in self.store.mixed for t in self.vod_parts.get(i, [])
+                            if t.tmdb and (t.kind, t.tmdb) in numbers or named(t) in known}
+
+    doubles: set = set()
 
     def _show_catalog(self):
         if self.mode == "home":
@@ -1416,16 +1444,18 @@ class Window(QMainWindow):
             self._fill_categories()
 
     def _refresh_catalog(self):
-        source = self.store.source(self.loaded_source)
-        if not source or self.vod_error:
+        if self.vod_error:
             return
         manual = self.store.settings["refresh"] == "jamais"
-        if not source.vod_at or not self.titles or (not manual and time.time() - source.vod_at > 86400):
-            self.update_catalog(quiet=True)
+        for source in self.active_sources():
+            if not source.vod_at or not self.titles or (not manual and time.time() - source.vod_at > 86400):
+                self.update_catalog(quiet=True, source=source)
 
-    def update_catalog(self, quiet=False):
-        source = self.store.source(self.loaded_source)
-        if not source:
+    def update_catalog(self, quiet=False, source=None):
+        """Sans « source » : toutes celles qui sont actives."""
+        if source is None:
+            for one in self.active_sources():
+                self.update_catalog(quiet, one)
             return
         copy = Source(**source.to_dict())
 
@@ -1442,15 +1472,16 @@ class Window(QMainWindow):
             if not error:
                 current.vod_at = time.time()
                 self.save()
-            if self.titles_of == source.id:
-                self.vod_error = str(error) if error else ""
+            if source.id in self.titles_mix or self.titles_of == source.id:
+                self.vod_error = str(error) if error and not self.titles else ""
                 browsing = self.vod.stack.currentIndex() == 0
                 if result is not None:
-                    self.titles = result
+                    self.vod_parts[source.id] = self._mixed(source.id, result)
+                    self._join_titles()
                 if browsing or not result:
                     self._show_catalog()       # une fiche ouverte n'est pas fermée sous les yeux
                 if error and not quiet:
-                    QMessageBox.warning(self, tr("Mise à jour impossible"), str(error))
+                    QMessageBox.warning(self, tr("Mise à jour impossible"), f"{current.name}\n\n{error}" if self.store.mixed else str(error))
         if self._run(f"films {source.id}", work, done):
             self.vod_error = ""
             if not self.titles:
@@ -1490,7 +1521,7 @@ class Window(QMainWindow):
                 if episode:
                     self.ask_format(title, episode.url)
         # Les fiches se suivent vite : le nom unique évite d'en ignorer une.
-        self._run(f"détails {title.id} {time.monotonic()}", lambda: catalog.details(copy, title), done)
+        self._run(f"détails {title.id} {time.monotonic()}", lambda: mix.details(copy, title), done)
 
     def ask_info(self, title, details):
         source_id = self.loaded_source
@@ -1556,7 +1587,7 @@ class Window(QMainWindow):
 
     def ask_format(self, title, url):
         """Lit le début de la vidéo, si l'abonnement a une connexion libre."""
-        source, source_id = self.store.source(self.loaded_source), self.loaded_source
+        source, source_id = self.source_of(title), self.loaded_source
         if url in self.probes:
             return self.vod.sheet.show_format(self.probes[url])
         if not self.store.settings["probe"] or not source or not url.startswith(("http://", "https://", "stalker://", "jellyfin://")):
@@ -1564,9 +1595,7 @@ class Window(QMainWindow):
         turn = self._probe_turn = self._probe_turn + 1
 
         def free():
-            busy = len(self.transfers.recording_now(source_id)) + sum(
-                i.state == ACTIVE and not i.recording and i.source_id == source_id for i in self.transfers.items) + bool(self.playing)
-            return turn == self._probe_turn and busy < self.transfers.limit(source_id)
+            return turn == self._probe_turn and not self.line_busy(source.id)
 
         def work():
             time.sleep(0.6)                     # on ne lit rien si la fiche n'est que survolée
@@ -1591,8 +1620,21 @@ class Window(QMainWindow):
     def line_busy(self, source_id):
         """Toutes les connexions de l'abonnement servent-elles déjà ?"""
         busy = len(self.transfers.recording_now(source_id)) + sum(
-            i.state == ACTIVE and not i.recording and i.source_id == source_id for i in self.transfers.items) + bool(self.playing)
+            i.state == ACTIVE and not i.recording and i.source_id == source_id for i in self.transfers.items) + (self.playing_source() == source_id)
         return busy >= self.transfers.limit(source_id)
+
+    # --- Sources mélangées ---
+    def active_sources(self) -> list:
+        """La principale, puis celles qui s'y ajoutent."""
+        first = self.store.source(self.loaded_source)
+        return [first, *(s for i in self.store.mixed if (s := self.store.source(i)))] if first else []
+
+    def source_of(self, item):
+        """La source d'une chaîne ou d'un titre."""
+        return self.store.source(mix.of(item.id) or self.loaded_source)
+
+    def playing_source(self) -> str:
+        return (mix.of(self.playing[1].id) or self.playing[0]) if self.playing else ""
 
     def play_tracks(self, one, kind, code, name, at):
         """Lance cette version avec la piste choisie ; sans piste, cherche ses sous-titres en ligne."""
@@ -1635,7 +1677,7 @@ class Window(QMainWindow):
         kept = self.transfers.find(key)
         local = kept and kept.state == DONE and Path(kept.path).exists()
         url = kept.path if local else episode.url if episode else title.url
-        if not local and (not catalog.allowed(url) or not self._room_to_play(self.loaded_source)):
+        if not local and (not catalog.allowed(url) or not self._room_to_play(self.source_of(title).id)):
             return
         key = f"{self.loaded_source}:ep:{episode.id}" if episode else self.vod.key(title)
         start = at if at is not None else 0 if restart else self.store.resume_at(key)
@@ -2047,7 +2089,7 @@ class Window(QMainWindow):
 
     @staticmethod
     def _ref(source_id, channel, start):
-        return f"{source_id}:direct:{channel.id}:{int(start)}"
+        return mix.real(f"{source_id}:direct:{channel.id}:{int(start)}")
 
     def recording_of(self, channel, programme):
         """L'enregistrement prévu ou en cours de cette émission."""
@@ -2058,7 +2100,7 @@ class Window(QMainWindow):
 
     def record(self, channel, title, start, stop, ref="", first=0, last=0, quiet=False):
         """Programme un enregistrement ; il part tout de suite si « start » est passé."""
-        source = self.store.source(self.loaded_source)
+        source = self.source_of(channel)
         if not source or not self.player.available and channel.url.endswith(".m3u8"):
             return None
         first, last = first or start, last or stop
@@ -2100,8 +2142,8 @@ class Window(QMainWindow):
         """L'enregistrement en cours de la chaîne regardée."""
         if not self.playing or self.film or self.show_replay:
             return None
-        return next((i for i in self.transfers.recording_now(self.playing[0])
-                     if i.channel == self.playing[1].id), None)
+        return next((i for i in self.transfers.recording_now(self.playing_source())
+                     if mix.bare(i.channel) == mix.bare(self.playing[1].id)), None)
 
     def _record_menu(self):
         if not self.playing or self.film or self.show_replay or self.playing[0] != self.loaded_source:
@@ -2123,11 +2165,11 @@ class Window(QMainWindow):
         menu.exec(self.record_button.mapToGlobal(QPoint(0, -size.height() - 4)))
 
     def download_title(self, title, episode, name, quiet=False):
-        source = self.store.source(self.loaded_source)
+        source = self.source_of(title)
         url = episode.url if episode else title.url
         if not source or not catalog.allowed(url):
             return
-        key = f"{source.id}:ep:{episode.id}" if episode else self.vod.key(title)
+        key = mix.real(f"{self.loaded_source}:ep:{episode.id}" if episode else self.vod.key(title))
         for old in [i for i in self.transfers.items if i.ref == key and i.error]:
             self.transfers.remove(old)          # un échec laisse la place au nouvel essai
         if episode:
@@ -2147,7 +2189,7 @@ class Window(QMainWindow):
             self._transfer_tick()
 
     def download_replay(self, channel, programme):
-        source = self.store.source(self.loaded_source)
+        source = self.source_of(channel)
         gap = self.guide_shift
         try:
             url = replay.address(source, channel, programme.start - gap, programme.stop - gap)
@@ -2182,7 +2224,7 @@ class Window(QMainWindow):
         busy = self.playing and self.last_state not in ("arret", "erreur", "fini") \
             and not str(self.playing[1].url).startswith(("/", "\\")) and self.playing[1].url[1:2] != ":"
         self.transfers.watched = self.multi.streams() if self.multi.on else \
-            {self.playing[0]: 1} if busy else {}
+            {self.playing_source(): 1} if busy else {}
         now = time.time()
         if self.sleep_at and now >= self.sleep_at:
             self.sleep_at = 0.0
@@ -2192,8 +2234,8 @@ class Window(QMainWindow):
             self._apply_rules()
         for item in self.transfers.items:
             # Les codes ont pu changer depuis la programmation : on prend l'adresse du moment.
-            if item.state == SCHEDULED and item.start <= now + 2 and item.source_id == self.loaded_source:
-                channel = next((c for c in self.all_channels if c.id == item.channel), None)
+            if item.state == SCHEDULED and item.start <= now + 2 and item.source_id in self.parts:
+                channel = next((c for c in self.parts[item.source_id] if c.id == mix.bare(item.channel)), None)
                 if channel:
                     item.url = channel.url
         for item in self.transfers.tick(now):
@@ -2228,12 +2270,12 @@ class Window(QMainWindow):
         source_id = item.source_id
         room = self.transfers.limit(source_id) - len(self.transfers.recording_now(source_id))
         while self.multi.on and self.multi.streams().get(source_id, 0) > room:
-            tiles = [t for t in self.multi.used if t.source_id == source_id]
+            tiles = [t for t in self.multi.used if (mix.of(t.channel.id) or t.source_id) == source_id]
             self.multi.remove(next((t for t in reversed(tiles) if t is not self.multi.active), tiles[0]))
-        if self.multi.on or room > 0 or not self.playing or self.playing[0] != source_id \
+        if self.multi.on or room > 0 or not self.playing or self.playing_source() != source_id \
                 or source_id not in self.transfers.watched:
             return
-        same = not self.film and not self.show_replay and self.playing[1].id == item.channel
+        same = not self.film and not self.show_replay and mix.bare(self.playing[1].id) == mix.bare(item.channel)
         self._stop()
         self.transfers.watched = {}
         self._status(tr("Enregistrement en cours"),
@@ -2289,7 +2331,7 @@ class Window(QMainWindow):
                 mark = t.kind, t.group
                 if mark not in answers:
                     answers[mark] = self.allowed(*mark)
-                if answers[mark]:
+                if answers[mark] and (not self.doubles or (t.kind, t.id) not in self.doubles):
                     found.append(t)
         return found
 
@@ -2305,7 +2347,7 @@ class Window(QMainWindow):
         if self._fresh[0] is not self.titles:
             self._fresh = self.titles, {}
         if kind not in self._fresh[1]:
-            own = [t for t in self.titles if t.kind == kind]
+            own = [t for t in self.titles if t.kind == kind and (t.kind, t.id) not in self.doubles]
             self._fresh[1][kind] = nlargest(400, (t for t in own if t.added), key=lambda t: t.added) or own[:400]
         return self._fresh[1][kind]
 
@@ -2353,10 +2395,10 @@ class Window(QMainWindow):
         if not self.store.settings["merge_quality"]:
             return
         wanted, kept = self.store.settings["quality"], []
-        for family in families(self.channels):
-            best = choose(family, wanted)
+        for family in self._across(families(self.channels)):
+            best = choose(self._mine(family), wanted)
             if len(family) > 1:
-                self.versions[best.id] = sorted(family, key=lambda c: -quality(raw(c)))
+                self.versions[best.id] = sorted(family, key=lambda c: (bool(mix.of(c.id)), -quality(raw(c))))
                 self.alias.update({c.id: best.id for c in family})
                 self.groups[best.id] = {c.group for c in family}
                 renamed = next((n for c in family if (n := self.store.names.get(self.key(c)))), "")
@@ -2365,6 +2407,29 @@ class Window(QMainWindow):
                                logo=best.logo or next((c.logo for c in family if c.logo), ""))
             kept.append(best)
         self.channels = kept
+
+    @staticmethod
+    def _mine(family):
+        """Ce que l'on propose d'abord : la source principale."""
+        return [c for c in family if not mix.of(c.id)] or list(family)
+
+    def _across(self, found):
+        """La même chaîne dans les deux sources, même si leurs catégories ont d'autres noms."""
+        if not self.store.mixed:
+            return found
+        name = lambda c: fold(clean_channel(base_name(raw(c))))
+        land = lambda c: country(raw(c)) or country(c.group)
+        mine, kept = {}, []
+        for family in found:
+            if not mix.of(family[0].id):
+                mine.setdefault(name(family[0]), []).append(family)
+                kept.append(family)
+        for family in found:
+            if mix.of(family[0].id):
+                here = land(family[0])
+                same = next((f for f in mine.get(name(family[0]), ()) if not here or not (there := land(f[0])) or here == there), None)
+                same.extend(family) if same else kept.append(family)
+        return kept
 
     def groups_of(self, channel):
         """Une chaîne réunie reste visible dans chaque catégorie où la source range une de ses qualités."""
@@ -2390,7 +2455,7 @@ class Window(QMainWindow):
             return channel
         kept = self.store.choices.get(f"{self.loaded_source}:{fold(base_name(raw(channel)))}")
         found = next((v for v in family if v.id == kept), None)
-        return self._version(found or choose(family, self.store.settings["quality"]))
+        return self._version(found or choose(self._mine(family), self.store.settings["quality"]))
 
     def _keep_choice(self, channel, version):
         name = f"{self.loaded_source}:{fold(base_name(raw(channel)))}"
@@ -2402,9 +2467,9 @@ class Window(QMainWindow):
 
     def open_channel(self, channel):
         """Lance une chaîne choisie à la main, en demandant la qualité si les réglages le veulent."""
-        family = self.family(channel)
+        family = self._mine(self.family(channel))
         kept = self.store.choices.get(f"{self.loaded_source}:{fold(base_name(raw(channel)))}")
-        if not family or not self.store.settings["ask_quality"] or self.multi.on or not self.player.available \
+        if len(family) < 2 or not self.store.settings["ask_quality"] or self.multi.on or not self.player.available \
                 or any(v.id == kept for v in family):
             return self.play(self.usual(channel))
         if getattr(self, "_asking", False):       # le second clic d'un double-clic
@@ -2438,8 +2503,9 @@ class Window(QMainWindow):
 
     def _fill_quality(self, menu, channel):
         family = self.family(channel)
+        mixed = len({mix.of(v.id) for v in family}) > 1       # la même chaîne dans plusieurs sources
         for version, text in zip(family, labels(family)):
-            action = menu.addAction(text.replace("&", "&&"))
+            action = menu.addAction((f"{text}  ·  {self.source_of(version).name}" if mixed else text).replace("&", "&&"))
             action.setCheckable(True)
             action.setChecked(version.id == channel.id)
             action.triggered.connect(lambda _=False, v=version: self._change_quality(v))
@@ -2664,11 +2730,12 @@ class Window(QMainWindow):
             return self._leave_multi(True)
         if self.mode != "tv" or self.film or self.show_replay or not self.player.available:
             return
-        room = self.transfers.limit(self.loaded_source) - len(self.transfers.recording_now(self.loaded_source))
+        most = sum(self.transfers.limit(s.id) for s in self.active_sources())
+        room = most - sum(len(self.transfers.recording_now(s.id)) for s in self.active_sources())
         if room < 2:
             QMessageBox.information(self, tr("Multi-écran"), (
                 tr("Ton abonnement permet une seule connexion à la fois, et le multi-écran en ouvre une par chaîne.")
-                if self.transfers.limit(self.loaded_source) < 2 else
+                if most < 2 else
                 tr("Un enregistrement utilise déjà une connexion de ton abonnement : il n'en reste pas assez.")))
             return
         current = self.playing
@@ -2684,8 +2751,9 @@ class Window(QMainWindow):
             self.multi.add(*current)
 
     def _multi_add(self, source_id, channel):
-        used = self.multi.streams().get(source_id, 0)
-        room = self.transfers.limit(source_id) - len(self.transfers.recording_now(source_id))
+        real = mix.of(channel.id) or source_id
+        used = self.multi.streams().get(real, 0)
+        room = self.transfers.limit(real) - len(self.transfers.recording_now(real))
         if used >= room and len(self.multi.used) < MOST and not any(
                 t.channel.id == channel.id and t.source_id == source_id for t in self.multi.used):
             QMessageBox.information(self, tr("Multi-écran"), tr("Ton abonnement permet {0} connexion{1} en ce moment. Retire d'abord une chaîne.").format(room, 's' if room > 1 else ''))
@@ -2752,14 +2820,39 @@ class Window(QMainWindow):
         then(result, error)
 
     # --- Sources ---
+    def _dot(self, source):
+        """Vert : active. Rouge : désactivée. Orange : active, mais elle ne répond pas."""
+        picture = QPixmap(32, 32)
+        picture.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(picture)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#e5484d" if not source.active else "#f5a524" if source.id in self.silent else "#30a46c"))
+        painter.drawEllipse(7, 7, 18, 18)
+        painter.end()
+        return QIcon(picture)
+
+    silent: dict = {}            # source active qui n'a pas répondu → message
+
     def _fill_source_menu(self):
         menu = self.source_menu
         menu.clear()
+        several = len(self.store.sources) > 1
         for source in self.store.sources:
-            action = QAction(source.name.replace("&", "&&"), menu, checkable=True,
-                             checked=source.id == self.loaded_source)
-            action.triggered.connect(lambda _=False, i=source.id: self._show_source(i))
+            state = tr("Désactivée") if not source.active else tr("Ne répond pas") if source.id in self.silent else tr("Active") if not self.store.mixed else \
+                tr("Principale") if source.id == self.loaded_source else tr("En complément")
+            action = QAction(self._dot(source), source.name.replace("&", "&&") + f"   ·   {state}", menu)
+            action.setToolTip(self.silent.get(source.id, ""))
+            action.triggered.connect(lambda _=False, i=source.id: self.toggle_source(i))
+            action.setEnabled(several)
             menu.addAction(action)
+        if several:
+            note = menu.addAction(tr("Clique pour activer ou désactiver. Deux au maximum.") if self.store.settings["mix_sources"] else tr("Clique sur celle que tu veux regarder."))
+            note.setEnabled(False)
+            both = menu.addAction(tr("Mélanger deux sources"))
+            both.setCheckable(True)
+            both.setChecked(self.store.settings["mix_sources"])
+            both.triggered.connect(self.toggle_mixing)
         if self.store.sources:
             menu.addSeparator()
         if self.store.code and not self.store.profile.child:
@@ -2771,48 +2864,105 @@ class Window(QMainWindow):
             menu.addAction(tr("Mettre à jour les chaînes"), lambda: self.update_source())
             menu.addAction(tr("Mettre à jour le guide"), lambda: self.update_guide())
             menu.addAction(tr("Mettre à jour les films et séries"), lambda: self.update_catalog())
-            if self.store.source(self.loaded_source).kind in ("xtream", "stalker"):
-                menu.addAction(tr("Infos de l'abonnement…"), self.show_account)
-            menu.addAction(tr("Renommer cette source…"), self.rename_source)
-            menu.addAction(tr("Modifier cette source…"), lambda: self.add_source(True))
-            menu.addAction(tr("Supprimer cette source…"), self.delete_source)
+        for source in self.store.sources:        # une seule : tout est dans le menu ; plusieurs : un sous-menu chacune
+            inside = menu.addMenu(tr("Gérer « {0} »").format(source.name.replace("&", "&&"))) if several else menu
+            if source.active and source.id != self.loaded_source:
+                inside.addAction(tr("En faire la principale"), lambda s=source: self.make_main(s.id))
+            if source.kind in ("xtream", "stalker"):
+                inside.addAction(tr("Infos de l'abonnement…"), lambda s=source: self.show_account(s))
+            inside.addAction(tr("Renommer cette source…"), lambda s=source: self.rename_source(s))
+            inside.addAction(tr("Modifier cette source…"), lambda s=source: self.add_source(s))
+            inside.addAction(tr("Supprimer cette source…"), lambda s=source: self.delete_source(s))
+
+    def toggle_source(self, source_id):
+        """Une source à la fois ; deux au plus avec « Mélanger deux sources »."""
+        source, mixing = self.store.source(source_id), self.store.settings["mix_sources"]
+        if not source or not self.guard():
+            return
+        on = [s for s in self.store.sources if s.active]
+        if source.active and len(on) < 2:
+            return QMessageBox.information(self, APP_NAME, tr("C'est ta source active. Pour en changer, active une autre.")) and None
+        if not source.active and mixing and len(on) >= 2:
+            return QMessageBox.information(self, APP_NAME, tr("Deux sources au maximum. Désactive d'abord l'une des deux.")) and None
+        base = self.store.source(self.loaded_source)
+        gone = [source] if source.active else [] if mixing else on
+        if self.playing_source() in [s.id for s in gone]:
+            self._stop()
+        source.active = not source.active
+        self.silent.pop(source_id, None)
+        if source.active and not mixing:
+            for one in gone:
+                one.active = False
+            base = source
+        elif source.active:
+            self.store.adopt(source_id)
+        if not base or not base.active:
+            base = next(s for s in self.store.sources if s.active)
+        self._show_source(base.id)
+
+    def make_main(self, source_id):
+        self.store.adopt(self.loaded_source)
+        self._show_source(source_id)
+
+    def toggle_mixing(self, on):
+        """Le réglage coupé, seule la principale reste."""
+        self.store.settings["mix_sources"] = on
+        if not on and self.store.mixed:
+            if self.playing_source() in self.store.mixed:
+                self._stop()
+            for one in self.store.mixed:
+                self.store.source(one).active = False
+            return self._show_source(self.loaded_source)
+        self.save()
 
     def add_source(self, edit=False):
         if not self.guard():
             return
-        dialog = AddSource(self, self.store.source(self.loaded_source) if edit is True else None)
+        dialog = AddSource(self, edit if isinstance(edit, Source) else self.store.source(self.loaded_source) if edit is True else None)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_value:
             self._keep(*dialog.result_value)
 
-    def rename_source(self):
-        source = self.store.source(self.loaded_source)
+    def rename_source(self, source=None):
+        source = source or self.store.source(self.loaded_source)
         if not source or not self.guard():
             return
         name, ok = QInputDialog.getText(self, tr("Renommer la source"), tr("Nom de cette source, par exemple Maison :"), text=source.name)
         if ok and name.strip():
             source.name = name.strip()[:40]
-            self._show_source(source.id, self.all_channels)
+            self._show_source(self.loaded_source, same=True)
 
     def _keep(self, source, channels, skipped, written=False):
         source.updated_at = time.time()
         places = [s.id for s in self.store.sources]
         if source.id in places:
+            source.active = self.store.sources[places.index(source.id)].active
             self.store.sources[places.index(source.id)] = source
         else:
+            on = [s for s in self.store.sources if s.active]
+            source.active = True
+            if not self.store.settings["mix_sources"] or len(on) > 1:       # sinon, elle complète celle qui est ouverte
+                for one in on:
+                    one.active = False
             self.store.sources.append(source)
+        self.silent.pop(source.id, None)
         try:
             if not written:
                 self.store.save_channels(source.id, channels)
         except OSError:
             QMessageBox.warning(self, APP_NAME, tr("Les chaînes n'ont pas pu être enregistrées sur le "
                                 "disque. Elles restent utilisables jusqu'à la fermeture."))
-        self._show_source(source.id, channels, same=written and channels == self.all_channels)
+        same = written and channels == self.parts.get(source.id)
+        self.parts[source.id] = channels
+        base = self.store.source(self.loaded_source)
+        self._show_source(base.id if base and base.active else source.id, same=same)
         if source.kind == "jellyfin":       # il n'y a pas de chaînes
             self.show_mode("film")
 
-    def update_source(self, quiet=False):
-        source = self.store.source(self.loaded_source)
-        if not source:
+    def update_source(self, quiet=False, source=None):
+        """Sans « source » : toutes celles qui sont actives."""
+        if source is None:
+            for one in self.active_sources():
+                self.update_source(quiet, one)
             return
         fresh = Source(**source.to_dict())
 
@@ -2822,6 +2972,7 @@ class Window(QMainWindow):
                 (self.store.folder / f"chaines-{source.id}.bin").unlink(missing_ok=True)
                 return
             if error:
+                self.silent = {**self.silent, source.id: str(error)}
                 self._show_info()
                 if quiet:
                     self.info.setText(self.info.text() + tr("\nLa mise à jour des chaînes a échoué."))
@@ -2830,8 +2981,8 @@ class Window(QMainWindow):
                 return
             updated = result[0]
             updated.guide_url, updated.guide_at = current.guide_url, current.guide_at
-            updated.vod_at = current.vod_at
-            if self.loaded_source == source.id:
+            updated.vod_at, updated.active = current.vod_at, current.active
+            if source.id in self.parts:
                 self._keep(*result)
             else:
                 updated.updated_at = time.time()
@@ -2849,8 +3000,8 @@ class Window(QMainWindow):
         if self._run(f"liste {source.id}", work, done):
             self.info.setText(tr("Mise à jour des chaînes…"))
 
-    def show_account(self):
-        source = self.store.source(self.loaded_source)
+    def show_account(self, source=None):
+        source = source or self.store.source(self.loaded_source)
         copy = Source(**source.to_dict())
         if source.kind == "stalker":
             end = f"{datetime.fromtimestamp(source.expires_at):%d/%m/%Y}" if source.expires_at else tr("non précisée")
@@ -2873,23 +3024,33 @@ class Window(QMainWindow):
                 tr("Connexions utilisées : {0} sur {1}").format(used, most) + (tr("  (plein)") if full else ""))))
         self._run("abonnement", lambda: sources._xtream_call(copy), done)
 
-    def update_guide(self, quiet=False):
-        source = self.store.source(self.loaded_source)
-        if not source or not self.all_channels:
+    guide_queue: list = []       # les guides se chargent l'un après l'autre
+
+    def update_guide(self, quiet=False, source=None):
+        """Sans « source » : toutes celles qui sont actives."""
+        if source is None:
+            self.guide_queue = [(quiet, s.id) for s in self.active_sources() if self.parts.get(s.id)]
+            return self._next_guide()
+        if not self.parts.get(source.id):
             return
-        copy, channels = Source(**source.to_dict()), self.all_channels
+        if any(name == "guide" for name, _ in self.jobs.values()):
+            if all(i != source.id for _, i in self.guide_queue):
+                self.guide_queue = [*self.guide_queue, (quiet, source.id)]
+            return
+        copy, channels = Source(**source.to_dict()), self.parts[source.id]
         backup = backup_country(self.store.settings["guide_backup"])
 
         def done(result, error):
             current = self.store.source(source.id)
+            QTimer.singleShot(0, self, self._next_guide)
             if not current:
                 self._forget_guide(source.id)
                 return
             if not error:
                 current.guide_at = time.time()
                 self.save()
-            if self.loaded_source == source.id:
-                self.guide.use(source.id)
+            if source.id in self.parts:
+                self.guide.use(self.loaded_source, self.store.mixed)
                 self._new_minute()
                 self.guide_panel.grid.refresh()
                 self.rules_at = -1e9                      # de nouvelles diffusions à programmer, peut-être
@@ -2903,6 +3064,12 @@ class Window(QMainWindow):
         if self._run("guide", lambda: self.guide.update(copy, channels, backup), done):
             self.guide_error = ""
             self._guide_note()
+
+    def _next_guide(self):
+        while self.guide_queue and not any(name == "guide" for name, _ in self.jobs.values()):
+            (quiet, ident), *self.guide_queue = self.guide_queue
+            if source := self.store.source(ident):
+                self.update_guide(quiet, source)
 
     guide_error = ""
 
@@ -2934,13 +3101,13 @@ class Window(QMainWindow):
         first = source.id not in self.refreshed
         self.refreshed.add(source.id)
         if first and (old(source.updated_at, True) or source.schema < 3):
-            self.update_source(quiet=True)        # le guide suit, une fois la liste arrivée
+            self.update_source(quiet=True, source=source)        # le guide suit, une fois la liste arrivée
         elif source.id not in self.guide_tried and (not source.guide_at or old(source.guide_at, True)):
             self.guide_tried.add(source.id)
-            self.update_guide(quiet=True)
+            self.update_guide(quiet=True, source=source)
 
-    def delete_source(self):
-        source = self.store.source(self.loaded_source)
+    def delete_source(self, source=None):
+        source = source or self.store.source(self.loaded_source)
         if not source or not self.guard():
             return
         box = QMessageBox(QMessageBox.Icon.Question, tr("Supprimer la source"),
@@ -2951,8 +3118,9 @@ class Window(QMainWindow):
         box.setDefaultButton(no)
         box.exec()
         if box.clickedButton() is yes:
-            if self.playing and self.playing[0] == source.id:
+            if self.playing_source() == source.id:
                 self._stop()
+            self.parts.pop(source.id, None)
             self.store.remove_source(source.id)
             self._forget_guide(source.id)
             self._show_source(self.store.current_source)
@@ -2960,25 +3128,34 @@ class Window(QMainWindow):
     def _show_source(self, source_id, channels=None, same=False):
         source = self.store.source(source_id)
         self.loaded_source = source.id if source else ""
-        self.all_channels = (channels if channels is not None
-                             else self.store.load_channels(source.id)) if source else []
+        if source and not source.active:
+            source.active = True
+        if channels is not None:
+            self.parts[self.loaded_source] = channels
+        others = [s.id for s in self.store.sources if s.active and s is not source] if source else []
+        self.store.set_mix(self.loaded_source, others)
+        self.parts = {i: self.parts[i] if i in self.parts else self.store.load_channels(i) for i in ([source.id, *others] if source else [])}
+        self.all_channels = self.parts[source.id] if source else []
+        if others:
+            self.all_channels = self.all_channels + [c for i in others for c in mix.wrap(i, self.parts[i])]
+        self._fav_size = -1
         if not same:                         # la mise à jour n'a rien changé : la liste affichée est déjà la bonne
             self._filter_channels()
         self.store.current_source = self.loaded_source
         self.save()
-        name = source.name if source else tr("Aucune source")
+        name = tr("{0} sources actives").format(len(others) + 1) if others else source.name if source else tr("Aucune source")
         self.source_button.setText(self.fontMetrics().elidedText(
             name, Qt.TextElideMode.ElideRight, 165).replace("&", "&&") + "  ▾")
-        self.guide.use(self.loaded_source)
+        self.guide.use(self.loaded_source, others)
         self.guide_error = ""
         self._show_info()
         self._new_minute()
         self._fill_categories()
         self._idle_status()
-        if source:
-            self._refresh_if_old(source)
+        for one in self.active_sources():
+            self._refresh_if_old(one)
         self._guide_note()
-        if self.mode in ("home", "film", "serie") and self.titles_of != self.loaded_source:
+        if self.mode in ("home", "film", "serie") and self._titles_stale():
             if self.film:
                 self._stop()
             self.vod.view, self.vod.genre = VodPage.HOME, None
@@ -3089,8 +3266,8 @@ class Window(QMainWindow):
 
     # --- Replay ---
     def play_replay(self, source_id, channel, programme, offset=0.0):
-        source = self.store.source(source_id)
-        if not source or not self.player.available or not self._room_to_play(source_id):
+        source = self.store.source(mix.of(channel.id) or source_id)
+        if not source or not self.player.available or not self._room_to_play(source.id):
             return
         offset = max(0.0, min(offset, programme.stop - programme.start - 1))
         # Le serveur connaît les heures d'origine, pas le décalage choisi pour le guide.
@@ -3290,6 +3467,8 @@ class Window(QMainWindow):
             return
         self.save()
         self._apply_settings()
+        if before["mix_sources"] != self.store.settings["mix_sources"]:
+            self.toggle_mixing(self.store.settings["mix_sources"])
         self._refilter()
         if before["guide_shift"] != self.store.settings["guide_shift"]:
             self._new_minute()
@@ -3568,16 +3747,17 @@ class Window(QMainWindow):
             self.show_mode("tv")
         if self.multi.on:
             return self._multi_add(source_id or self.loaded_source, channel)
-        if not self._room_to_play(source_id or self.loaded_source):
+        if not self._room_to_play(mix.of(channel.id) or source_id or self.loaded_source):
             return
         self._leave_replay()
+        self._tried = set()
         self.playing = (source_id or self.loaded_source, channel)
         if self.last and self._line(self.last[1]).id != self._line(channel).id:
             self.before = self.last
         self.last = self.playing
         self.now.setText(channel.name)
         self.setWindowTitle(f"{channel.name} – {APP_NAME}")
-        source = self.store.source(self.playing[0])
+        source = self.store.source(self.playing_source())
         self.player.relay.allow_bad = bool(source and source.allow_bad_certificate)
         self.player.play(channel)
         self.clock.start()
@@ -3698,6 +3878,13 @@ class Window(QMainWindow):
             self._status(tr("Cette vidéo ne répond pas"),
                          tr("Elle n'est peut-être plus chez ta source, ou ton abonnement est déjà utilisé."),
                          tr("Réessayer"), self.play_again)
+        elif state == "erreur" and not self.show_replay and (other := self._spare()):
+            self._tried = {*self._tried, self.playing_source()}
+            old, new = self.store.source(self.playing_source()).name, self.source_of(other).name
+            tried = self._tried
+            self.play(self._version(other))
+            self._tried = tried
+            self._status(tr("Ouverture…"), tr("{0} ne répond pas. Essai avec {1}.").format(old, new))
         elif state == "erreur":
             self._status(tr("Ce replay ne répond pas") if self.show_replay else tr("Cette chaîne ne répond pas"),
                          tr("Ton fournisseur ne l'a peut-être pas gardé.") if self.show_replay else
@@ -3715,6 +3902,16 @@ class Window(QMainWindow):
             self.list.viewport().update()
             self._idle_status()
 
+    _tried: set = set()          # sources déjà essayées pour cette chaîne
+
+    def _spare(self):
+        """La même chaîne chez l'autre source."""
+        if not self.playing or not self.store.mixed:
+            return None
+        tried = {*self._tried, self.playing_source()}
+        others = [v for v in self.family(self.playing[1]) if (mix.of(v.id) or self.loaded_source) not in tried]
+        return choose(others, self.store.settings["quality"]) if others else None
+
     # --- Vrai format de la vidéo ---
     seen_format = None           # formats.Format de la vidéo en cours, si ses données ont pu être lues
     _format_turn = -1
@@ -3726,7 +3923,7 @@ class Window(QMainWindow):
             QTimer.singleShot(delay, lambda: turn == self.player._turn and self._show_format())
         if turn == self._format_turn or not self.playing:
             return
-        source, address = self.store.source(self.playing[0]), self.playing[1].url
+        source, address = self.store.source(self.playing_source()), self.playing[1].url
         self._format_turn, self.seen_format = turn, self.probes.get(address)
         if self.seen_format:                     # déjà lu en ouvrant la fiche
             return

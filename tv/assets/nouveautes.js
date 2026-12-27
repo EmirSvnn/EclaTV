@@ -1,6 +1,12 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.4", [
+    ["Plusieurs sources", "Ajoute-en autant que tu veux et choisis celle que tu regardes : point vert, elle est active ; point rouge, elle est désactivée."],
+    ["Mélanger deux sources", "Dans Réglages › Sources. La principale passe d'abord, l'autre la complète et la remplace si une chaîne ne répond pas."],
+    ["Aller à…", "Pendant un film, va directement au milieu ou à la fin. Les chiffres marchent aussi : 5 pour la moitié."],
+    ["Sport mieux rangé", "En direct, 24 heures et demain en premier. Dedans : le foot, puis la boxe et le MMA, puis les autres sports."],
+  ]],
   ["1.0.3", [
     ["Avance corrigée", "Avancer dans un film ne fait plus de grands bonds jusqu'à la fin. Touche enfoncée : ça avance doucement, et tu vois où tu arrives."],
     ["Plus rapide", "Le démarrage et les grosses listes figent beaucoup moins l'écran."],
@@ -27,16 +33,17 @@ const Neuf = {
     const ici = Natif.version(), l = NOUVEAUTES.filter(n => vue ? Maj.plusRecente(n[0], vue) && !Maj.plusRecente(n[0], ici) : !Maj.plusRecente(n[0], ici) && !Maj.plusRecente(ici, n[0]));
     return [].concat(...l.map(n => n[1]));
   },
+  /* Du texte simple, sans cadre ni couleur. La liste ne se parcourt que si elle dépasse. */
   montre(l) {
-    const h = Math.min(6, l.length), d = boite(62, 13.4 + h * 5.5), nom = T("Quoi de neuf dans {0} {1}", "EclaTV", Natif.version().replace(/\.0$/, ""));
+    const h = Math.min(6, l.length), d = boite(62, 13.4 + h * 6), nom = T("Quoi de neuf dans {0} {1}", "EclaTV", Natif.version().replace(/\.0$/, ""));
     d.b.appendChild(el("h2", "coupe", nom));
-    const z = new Liste({parent: d.b, x: 2.2, y: 6.2, l: 57.4, h: h * 5.5, cl: 57.4, ch: 5.5, espace: .5,
-      dessine(c, o) { c.className += " neuf"; c.appendChild(el("b", "coupe", o[0])); c.appendChild(el("div", "doux", o[1])); }, ok() { d.ferme(); }});
-    const b = boutons(d.b, 2.2, 7 + h * 5.5, [["C'est compris", () => d.ferme()]], 18);
+    const z = new Liste({parent: d.b, x: 2.2, y: 6.2, l: 57.4, h: h * 6, cl: 57.4, ch: 6, espace: .5,
+      dessine(c, o) { c.className += " nouvelle"; c.appendChild(el("b", "coupe", o[0])); c.appendChild(el("div", "doux", o[1])); }, ok() { d.ferme(); }});
+    const b = boutons(d.b, 2.2, 7 + h * 6, [["C'est compris", () => d.ferme()]], 18);
     z.montre(l, 0); vise(b);
     const bz = z.bouge, bb = b.bouge;
     z.bouge = function (t) { if (t === "bas" && this.i >= l.length - 1) { vise(b); return true; } return bz.call(this, t); };
-    b.bouge = function (t) { if (t === "haut") { z.i = l.length - 1; vise(z); return true; } return bb.call(this, t); };
+    b.bouge = function (t) { if (t === "haut" && l.length > h) { z.i = l.length - 1; vise(z); return true; } return bb.call(this, t); };
   },
   regarde() {                                  // jamais pendant une vidéo, une boîte ou le choix du profil
     const vue = garde.lit("versionVue", ""), ici = Natif.version();

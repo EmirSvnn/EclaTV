@@ -10,7 +10,7 @@ function retientPistes(x, f) {
   const c = Object.keys(pistesVues); if (c.length > 900) c.sort((a, b) => pistesVues[a][0] - pistesVues[b][0]).slice(0, 200).forEach(k => delete pistesVues[k]);
   garde.ecrit("pistes", pistesVues);
 }
-const abonnementPris = () => !!(S && S.connexions && (multi ? multi.cases.length : 0) + (enLecture && !enLecture.video ? 1 : 0) + videos.filter(v => v.etat === "actif").length >= S.connexions);
+const abonnementPris = x => { const c = compteDe(x); return !!(c && c.connexions) && prises(srcDe(x.id)) >= c.connexions; };
 /* Le début d'une seule vidéo. Rien si elle ne répond pas. */
 async function litPistes(x, encore1) {
   const k = x.urls && x.urls[0], v = pistesVues[clePistes(x)]; if (!k) return null;
@@ -83,7 +83,7 @@ async function cherchePistes(t, e, episodes) {
       if (v.id === t.id) { o.e = e; o.episodes = episodes; }
       else { const y = await S.details(v).catch(() => null); if (!encore1()) return; o.episodes = y ? y.episodes : []; o.e = o.episodes.find(q => q.saison === e.saison && q.numero === e.numero); if (!o.e) continue; }
     }
-    const x = o.e || v; if (!pistesVues[clePistes(x)] && abonnementPris()) { bloque = true; continue; }
+    const x = o.e || v; if (!pistesVues[clePistes(x)] && abonnementPris(x)) { bloque = true; continue; }
     const connu = !!pistesVues[clePistes(x)]; o.f = await litPistes(x, encore1); if (!encore1()) return;
     if (o.f) { trouves.push(o); range1(); } else muets++;
     if (!connu) await new Promise(r => setTimeout(r, 400));             // le temps que le serveur libère la connexion

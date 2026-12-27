@@ -7,6 +7,7 @@ from functools import lru_cache
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QCheckBox, QDialog, QLabel, QPushButton, QVBoxLayout
 
+from eclatv import mix
 from eclatv.i18n import tr
 from eclatv.models import Channel, fold, plain
 
@@ -86,6 +87,8 @@ class QualityDialog(QDialog):
         for version, text in zip(versions, labels(versions)):
             if version is advised:
                 text += tr("   (ta préférence)")
+            if len({mix.of(v.id) for v in versions}) > 1:
+                text += "  ·  " + (mix.find(mix.of(version.id)) or parent.source_of(version)).name
             button = QPushButton(text.replace("&", "&&"), toolTip=raw(version), autoDefault=True)
             button.setMinimumHeight(46)
             button.clicked.connect(lambda _=False, v=version: self._choose(v))

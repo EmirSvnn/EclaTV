@@ -2,11 +2,11 @@
 /* Lecture : direct, pause du direct, replay, films, sous-titres et voyant. */
 let enLecture = null, minuteurBas = 0, veille = 0, dormir = 0;
 function regarde(t, rangs) {
-  const v = versions(t);
+  const v = siennes(t);
   if (v.length > 1 && R.qualite === "demander") return choix(t.nom, v.map(x => [qualite(x.nom).nom + (v.filter(y => qualite(y.nom).nom === qualite(x.nom).nom).length > 1 ? "  ·  " + x.nom : ""), () => direct(t, x, rangs)]));
   direct(t, prefere(t), rangs);
 }
-function prefere(t) { const v = versions(t); return R.qualite === "basse" ? v[v.length - 1] : R.qualite === "moyenne" ? v.find(x => qualite(x.nom).rang <= 2) || v[v.length - 1] : v[0]; }
+function prefere(t) { const v = siennes(t); return R.qualite === "basse" ? v[v.length - 1] : R.qualite === "moyenne" ? v.find(x => qualite(x.nom).rang <= 2) || v[v.length - 1] : v[0]; }
 function direct(t, v, rangs) {
   const r = garde.lit(place0("recentes"), []).filter(x => x !== v.id); r.unshift(v.id); garde.ecrit(place0("recentes"), r.slice(0, 40));
   retientChaine(t, v, rangs);
@@ -48,7 +48,7 @@ async function demarre() {
   if (/^(stalker|jellyfin):/.test(u)) { Natif.arreter(); try { u = await S.resout(u); } catch (e) { if (enLecture === l && l.numero === n) rate(e.message); return; } if (enLecture !== l || l.numero !== n) return; }
   l.adresse = u;
   Natif.lire(u, l.agent, l.live || l.replay ? 0 : l.place, l.live);
-  veille = setTimeout(() => { if (enLecture === l && l.etat === "ouverture") rate("lent"); }, 25000);
+  veille = setTimeout(() => { if (enLecture === l && l.etat === "ouverture") rate("lent"); }, secours(l) ? 12000 : 25000);
 }
 function rate(code) {
   const l = enLecture;
@@ -56,6 +56,7 @@ function rate(code) {
   Natif.arreter();
   if (l.garde) return auDirect();
   l.essai++; l.code = code;
+  const autre = secours(l); if (autre && l.essai >= Math.min(2, l.urls.length)) return passeSecours(l, autre);
   if (l.essai < l.urls.length * (l.live ? 2 : 1) || l.live && l.etat === "lecture" && l.essai < 4) { l.etat = "ouverture"; dessineLecteur(true); veille = setTimeout(() => { if (enLecture === l) demarre(); }, 700); return; }
   l.etat = "erreur";
   memorise();
@@ -161,7 +162,7 @@ function caleSous() {
 
 /* --- Voyant --- */
 let minuteurVoyant = 0;
-function mesure(force) { if (!force && R.voyant === "jamais") return; Natif.mesure(S && S.s.url && enLecture && !enLecture.video ? S.s.url : "file:///"); }
+function mesure(force) { if (!force && R.voyant === "jamais") return; const x = S && enLecture && !enLecture.video && (S.par ? S.par(srcLue()) : S); Natif.mesure(x && x.s.url || "file:///"); }
 function montreVoyant(d) {
   const l = enLecture; if (!l) return;
   const v = $("voyant"), ok = ms => ms < 0 ? ["Ne répond pas", "non"] : [T("Répond en {0} ms", ms), ms < 180 ? "oui" : "moyen"]; v.textContent = ""; v.hidden = false;
@@ -208,12 +209,13 @@ function dessineLecteur(forcer) {
   }
   const liste = [], son = l.pistes.filter(x => x.genre === "son"), txt = l.pistes.filter(x => x.genre === "texte");
   liste.push([l.etat === "pause" ? "Lire" : "Pause", bascule]);
+  if (!l.live && l.duree > 120) liste.push(["Aller à…", menuAller]);
   if (l.garde) liste.push(["Revenir au direct", auDirect]);
   if (l.live && !l.garde && p && peutRevoir(l.t, p)) liste.push(["Depuis le début", () => joueReplay(l.t, peutRevoir(l.t, p), p, 0)]);
   if (l.replay) liste.push(["Revenir au direct", () => direct(l.t, l.v, l.rangs)]);
   if (l.live) liste.push([favoris[cleTitre(l.t)] ? "Favori ★" : "Favori ☆", () => { favori(l.t); dessineLecteur(true); }]);
   if (l.live && !l.garde && chaineAvant && chaineAvant.ici === courante) liste.push(["Chaîne d'avant", revientChaine]);
-  if (l.live && versions(l.t).length > 1) liste.push([qualite(l.v.nom).nom, () => choix("Qualité", l.t.versions.map(v => [v.nom, () => direct(l.t, v, l.rangs)]), l.t.versions.indexOf(l.v))]);
+  if (l.live && versions(l.t).length > 1) liste.push([qualite(l.v.nom).nom, () => choix("Qualité", l.t.versions.map(v => [v.nom, () => direct(l.t, v, l.rangs), l.t.versions.some(y => srcDe(y.id) !== srcDe(l.t.versions[0].id)) ? nomSource(srcDe(v.id)) : ""]), l.t.versions.indexOf(l.v))]);
   if (l.e && l.place < 600 && R.intro && !(l.passages || []).some(x => x.g === "intro")) liste.push(["Passer l'intro", passeIntro]);
   if (son.length > 1) liste.push(["Son", () => choix("Langue du son", son.map((x, i) => [langue(x, i), () => { Natif.piste(x.numero, "son"); son.forEach(y => { y.choisie = y === x; }); }]))]);
   liste.push([R.voix ? "Voix claires ✓" : "Voix claires", () => { regleVoix(R.voix ? 0 : 1); dessineLecteur(true); }]);
@@ -253,7 +255,7 @@ function etiquettes(l) {
 function examine(l) {
   if (l.lu !== undefined || l.garde) return;
   const x = l.live || l.replay ? null : (l.e || l.t), k = x && x.urls && x.urls[0]; l.lu = (k && formats[k]) || null;
-  if (l.lu || !l.adresse || !(l.video || R.langues && S && S.connexions >= 2 && !videos.some(v => v.etat === "actif"))) return etiquettes(l);
+  if (l.lu || !l.adresse || !(l.video || R.langues && S && (compteDe(l.live || l.replay ? l.v : l.e || l.t) || {}).connexions >= 2 && !videos.some(v => v.etat === "actif"))) return etiquettes(l);
   formatEnCours = {id: ++numeroFormat, cle: l.live ? "" : k || l.adresse, fini(d) { if (enLecture === l) { l.lu = d; etiquettes(l); } }};
   Natif.format(numeroFormat, l.adresse, l.agent);
 }
@@ -278,8 +280,25 @@ function montreSaut(sens, s, vers) {
   if (vers !== undefined) e.appendChild(el("span", "", duree(vers))); e.hidden = false;
   clearTimeout(minuteurDit); minuteurDit = setTimeout(() => { if (!chiffres) e.hidden = true; }, 900);
 }
-function envoieSaut(l) {
-  const v = l.vise; apprendIntro(l, v); l.place = v; l.vise = undefined; l.sourd = Date.now() + 1500; l.placeQuand = 0;
+/* « Aller à… » : tout le film sur une page, tous les 1, 2, 5, 10… minutes, pour y aller en un seul saut. */
+const moment = s => { const m = Math.round(s / 60), h = Math.floor(m / 60); return !m ? T("Début") : h ? h + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "") : m + " min"; };
+function vaA(l, v) {
+  if (enLecture !== l || l.live || !l.duree) return;
+  clearTimeout(minuteurSaut); l.vise = Math.max(0, Math.min(l.duree - 30, v)); l.dernier = 0; envoieSaut(l, true); dessineLecteur(true);
+}
+function menuAller() {
+  const l = enLecture; if (!l || l.live || !l.duree) return;
+  const pas = 60 * ([1, 2, 5, 10, 15, 30].find(m => l.duree / (m * 60) <= 24) || 60), t = [];
+  for (let s = 0; s < l.duree - 30; s += pas) t.push(s);
+  const n = Math.min(6, Math.ceil(t.length / 6)), d = boite(64, 12.4 + n * 5);
+  d.b.appendChild(el("h2", "coupe", "Aller à…"));
+  d.b.appendChild(el("div", "doux", T("Tu es à {0} sur {1}", duree(l.place), duree(l.duree))));
+  const z = new Liste({parent: d.b, x: 2.2, y: 9, l: 59.6, h: n * 5, cl: 59.6 / 6, ch: 5, colonnes: 6, espace: .8,
+    dessine(c, s) { c.className += " bouton"; c.textContent = moment(s); }, ok(s) { d.ferme(); vaA(l, s); }});
+  z.montre(t, Math.max(0, Math.min(t.length - 1, Math.round(l.place / pas)))); vise(z);
+}
+function envoieSaut(l, direct1) {
+  const v = l.vise; if (!direct1) apprendIntro(l, v); l.place = v; l.vise = undefined; l.sourd = Date.now() + 1500; l.placeQuand = 0;
   if (l.replay) joueReplay(l.replay.t, l.replay.v, l.replay.p, v); else Natif.aller(v);
   avancement();
 }
@@ -294,7 +313,7 @@ function saute(sens) {
   l.dernier = ici; l.sens = sens;
   if (!suite1) { l.elan = 0; l.saut = 0; l.tenuDe = 0; l.depart = l.garde ? l.garde.vise || vuGarde(l) : l.vise === undefined ? l.place : l.vise; }
   if (!tenu) { l.elan++; l.tenuDe = 0; l.saut = l.elan === 1 ? R.sautUn : l.elan === 2 ? fort : l.saut + fort; l.pasQuand = ici; }
-  else if (!suite1 || ici - l.pasQuand >= 250) { l.tenuDe = l.tenuDe || ici; l.elan = Math.max(l.elan, 2); l.saut += ici - l.tenuDe < 3000 ? R.sautUn : fort; l.pasQuand = ici; }
+  else if (!suite1 || ici - l.pasQuand >= 250) { l.tenuDe = l.tenuDe || ici; l.elan = Math.max(l.elan, 2); l.saut += ici - l.tenuDe < 3000 ? R.sautUn : ici - l.tenuDe < 6000 ? fort : Math.max(fort, 60); l.pasQuand = ici; }
   const pas = sens * l.saut;
   clearTimeout(minuteurSaut);
   if (l.garde) {
@@ -333,6 +352,7 @@ function toucheLecteur(t) {
     if (t === "gauche" || t === "droite") return saute(t === "gauche" ? -1 : 1);
     if (t === "ok") return bascule();
     if (t === "bas") { l.surBarre = false; return dessineLecteur(true); }
+    if (t === "haut") return menuAller();
     return;
   }
   if (t === "ok" && zone.ok) return zone.ok(zone.objet);

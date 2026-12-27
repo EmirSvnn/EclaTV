@@ -25,7 +25,7 @@
 
 | | |
 |---|---|
-| **Tes sources** | Codes Xtream, listes M3U et portails Stalker |
+| **Tes sources** | Codes Xtream, listes M3U et portails Stalker. Une à la fois, ou deux mélangées |
 | **Tes propres vidéos** | Celles de ton PC, avec [Jellyfin](https://jellyfin.org) (gratuit), sans perte de qualité |
 | **Télé et PC d'accord** | Reprises, favoris et catégories se synchronisent par ta box, sans compte |
 | **Rangé à ton goût** | Tu choisis les catégories, leur ordre et les pays qui passent en premier |

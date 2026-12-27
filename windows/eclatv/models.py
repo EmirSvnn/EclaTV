@@ -63,6 +63,7 @@ class Source:
     expires_at: float = 0.0
     max_connections: int = 0
     guide_url: str = ""            # guide choisi par l'utilisateur
+    active: bool = False           # mélangée avec les autres sources actives
     guide_auto: str = ""           # guide annoncé par la liste M3U
     guide_at: float = 0.0
     timezone: str = ""             # fuseau du serveur, pour le replay Xtream

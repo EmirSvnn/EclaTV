@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
+from eclatv import mix
 from eclatv.i18n import tr
 from eclatv.player import Player
 
@@ -111,7 +112,8 @@ class MultiPage(QWidget):
     def streams(self) -> dict[str, int]:
         found: dict[str, int] = {}
         for tile in self.used:
-            found[tile.source_id] = found.get(tile.source_id, 0) + 1
+            source = mix.of(tile.channel.id) or tile.source_id
+            found[source] = found.get(source, 0) + 1
         return found
 
     def tune(self, tune):

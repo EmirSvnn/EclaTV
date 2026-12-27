@@ -72,7 +72,7 @@ const filmsSaga = (b, c) => b.parmi((c.parts || []).map(p => ({id: p.id, title: 
 function choisitAffiche(t, l, apres) {
   const d = boite(82, 33); d.b.appendChild(el("h2", "coupe", "Choisir l'affiche"));
   const z = new Liste({parent: d.b, x: 1.6, y: 6, l: 78.4, h: 21.4, cl: 13.1, ch: 21.4, sens: "x", dessine(c, u) { c.className += " affiche"; const i = el("div", "image", u ? "" : "Celle de ta source"); i.style.height = "18.4rem"; poseImage(i, u || petite(t.image)); if (!u) i.appendChild(el("div", "note", "Celle de ta source")); c.appendChild(i); },
-    ok(u) { d.ferme(); if (u) affiches1[cleTitre(t)] = u; else delete affiches1[cleTitre(t)]; garde.ecrit(place0("affiches"), affiches1); apres(); }});
+    ok(u) { d.ferme(); if (u) affiches1[cleTitre(t)] = u; else delete affiches1[cleTitre(t)]; ecritPartout("affiches", affiches1); apres(); }});
   z.montre([""].concat(l), Math.max(0, l.indexOf(affiches1[cleTitre(t)]) + 1)); vise(z);
 }
 
@@ -124,12 +124,12 @@ setInterval(guetteMatchs, 60000);
 
 /* --- Réglages › Sources : la fiche de l'abonnement --- */
 const milliers = n => String(n).replace(/\B(?=(\d{3})+$)/g, langueApp === "en" ? "," : langueApp === "tr" ? "." : "\u202f");
-async function ficheAbonnement(parent) {
-  const s = sources.find(x => x.id === courante), x1 = S, c = place(el("div", "abonnement"), 50.4, 5, 29.4, 39.5); parent.appendChild(c);
+async function ficheAbonnement(parent, laquelle) {
+  const s = laquelle || sources.find(x => x.id === courante) || sources[0], x1 = !s.active ? null : S && S.par ? S.par(s.id) : s.id === courante ? S : null, c = place(el("div", "abonnement"), 50.4, 5, 29.4, 39.5); parent.appendChild(c);
   const lignes = {}, ajoute1 = (k, nom, v) => { const l = el("div", "l"); l.appendChild(el("span", "doux", nom)); lignes[k] = el("b", "", v || "…"); l.appendChild(lignes[k]); c.appendChild(l); }, dit = (k, v) => { if (lignes[k]) lignes[k].textContent = v; };
   c.appendChild(el("h2", "", s.genre === "jellyfin" ? "Ton serveur" : "Abonnement"));
   ajoute1("source", "Source", s.nom); ajoute1("genre", "Type", {xtream: "Compte Xtream", m3u: "Liste M3U", stalker: "Portail Stalker", jellyfin: "Serveur Jellyfin"}[s.genre]);
-  if (!x1) { ajoute1("statut", "Statut", panne || "Connexion à ta source…"); return; }
+  if (!x1) { ajoute1("statut", "Statut", s.active ? pannes[s.id] || panne || "Connexion à ta source…" : "Désactivée"); return; }
   const compte = () => {
     const n = Date.now() / 1000, j = Math.ceil((x1.fin - n) / 86400);
     dit("statut", x1.fin && x1.fin < n ? T("Expiré") : x1.statut === "trial" || x1.essai ? T("Essai") : T("Actif"));

@@ -8,30 +8,49 @@ const jourDe = s => { const d = new Date(s * 1000), n = Math.round((new Date(d.g
 /* --- Données du guide --- */
 const guides = new Map();
 let guideEnCours = false;
-async function questionGuide(quoi, q) { const t = await (await fetch("/guide/" + quoi + "?" + params(Object.assign({s: courante}, q)))).text(); if (t.slice(0, 3) !== "OK\n") throw new Error(t.slice(4)); return JSON.parse(t.slice(3)); }
+async function questionUne(quoi, q, src) { const t = await (await fetch("/guide/" + quoi + "?" + params(Object.assign({s: src}, q)))).text(); if (t.slice(0, 3) !== "OK\n") throw new Error(t.slice(4)); return JSON.parse(t.slice(3)); }
+/* Chaque source a son guide. Leurs réponses sont réunies, avec les numéros du mélange. */
+async function questionGuide(quoi, q) {
+  const autres = S && S.autres ? Array.from(S.autres.keys()) : []; if (!autres.length) return questionUne(quoi, q, courante);
+  const r = quoi === "cherche" ? {lignes: [], chaines: {}} : {}; let bon = false, err = null;
+  await Promise.all([courante].concat(autres).map(async src => {
+    let q1 = q; if (q.c) { const l = q.c.split(",").filter(i => srcDe(i) === src); if (!l.length) return; q1 = Object.assign({}, q, {c: l.map(nu).join(",")}); }
+    let x; try { x = await questionUne(quoi, q1, src); bon = true; } catch (e) { err = e; return; }
+    const p = src === courante ? "" : src + "~";
+    if (quoi !== "cherche") Object.keys(x).forEach(k => { r[p + k] = x[k]; });
+    else { x.lignes.forEach(l => { l[0] = p + l[0]; r.lignes.push(l); }); Object.keys(x.chaines).forEach(k => { r.chaines[p + k] = x.chaines[k].map(i => p + i); }); }
+  }));
+  if (!bon && err) throw err; if (r.lignes) r.lignes.sort((a, b) => a[1] - b[1]); return r;
+}
 async function majGuide(force) {
-  const c = courante, vieux = Date.now() - garde.lit("guideQuand:" + c, 0);
   rafraichitAir();
-  if (guideEnCours || !S || !force && (R.maj === "jamais" || vieux < (R.maj === "lancement" ? 6e5 : 72e6))) return;
+  if (guideEnCours || !S) return;
+  const l = [courante].concat(S.autres ? Array.from(S.autres.keys()) : []);
+  fileGuide = l.filter(c => force || R.maj !== "jamais" && Date.now() - garde.lit("guideQuand:" + c, 0) >= (R.maj === "lancement" ? 6e5 : 72e6)); guideForce = !!force;
+  if (fileGuide.length && force) avis("Mise à jour du guide… Cela peut prendre quelques minutes.");
+  suiteGuide();
+}
+let fileGuide = [];
+async function suiteGuide() {                    // une source après l'autre
+  const c = fileGuide.shift(), s1 = S && c && (S.par ? S.par(c) : c === courante ? S : null); if (!c || guideEnCours) return; if (!s1) return suiteGuide();
   const pays = R.secours === "auto" ? {fr: "FR", en: "GB", tr: "TR"}[langueApp] : R.secours;
   const secours = pays ? ["https://epgshare01.online/epgshare01/epg_ripper_" + ({GB: "UK1", US: "US2", CA: "CA2"}[pays] || pays + "1") + ".xml.gz", "https://epg.pw/xmltv/epg_" + pays + ".xml.gz", "https://iptv-epg.org/files/epg-" + pays.toLowerCase() + ".xml"] : [];
-  let l; try { l = await tout("tv"); } catch (e) { return; }
-  if (c !== courante) return;
+  let l; try { l = (await tout("tv")).filter(x => srcDe(x.id) === c); } catch (e) { return; }
+  if (guideEnCours || !sources.some(x => x.id === c && x.active)) return;
   const g = {}; (await groupes("tv")).forEach(x => { g[x.id] = x.reel || x.nom; });
-  const own = R.lienGuide ? [R.lienGuide] : S.adressesGuide();
-  if (!l.length || !own.length && !secours.length) return;
+  const own = R.lienGuide ? [R.lienGuide] : s1.adressesGuide();
+  if (!l.length || !own.length && !secours.length) return suiteGuide();
   guideEnCours = true;
-  if (force) avis("Mise à jour du guide… Cela peut prendre quelques minutes.");
-  guideForce = !!force;
-  Natif.guide(c, JSON.stringify(own), JSON.stringify(secours), JSON.stringify(l.map(x => [x.id, x.epg || "", x.nom, g[x.groupe] || ""])));
+  Natif.guide(c, JSON.stringify(own), JSON.stringify(secours), JSON.stringify(l.map(x => [nu(x.id), x.epg || "", x.nom, g[x.groupe] || ""])));
 }
 let guideForce = false;
 function guideRecu(d) {
   guideEnCours = false;
   if (d.total > 0) garde.ecrit("guideQuand:" + d.source, Date.now());
-  if (d.source !== courante) return;
+  if (fileGuide.length) setTimeout(suiteGuide, 500);
+  if (d.source !== courante && !(S && S.par && S.par(d.source))) return;
   guides.clear(); rencontres = null;
-  if (guideForce) avis(d.total > 0 ? "Guide à jour" : d.erreur);
+  if (guideForce && !fileGuide.length) avis(d.total > 0 ? "Guide à jour" : d.erreur);
   setTimeout(suitRegles, 4000);
   rafraichitAir().then(() => { if (!enLecture && !dialogue && (ecran.nom === "guide" || ecran.nom === "sport" && !ecran.occupe)) va(ecran.nom); });
 }
@@ -94,7 +113,7 @@ async function ecranGuide(mien) {
   if (!encore(mien)) return;
   if (!guideEnCours) attente.remove(); else attente.style.top = "50.2rem";
   const cats = [{id: "favoris", nom: T("Favoris")}, {id: "tout", nom: T("Toutes les chaînes")}].concat(g), cat = CAT_GUIDE[courante] || (mesFavoris("tv").length ? "favoris" : (g[0] || {id: "tout"}).id);
-  const l = cat === "favoris" ? mesFavoris("tv") : cat === "tout" ? lignes : lignes.filter(t => t.groupe === cat);
+  const l = cat === "favoris" ? mesFavoris("tv") : cat === "tout" ? lignes : lignes.filter(t => dansGroupe(t, cat));
   const LARGE = 65.5, HEURE = 24, H = 4.8, N = 8, demi = x => Math.floor(x / 1800) * 1800;
   let i = 0, haut = 0, t0 = demi(Date.now() / 1000), moment = Date.now() / 1000, donnees = new Map(), minuteur = 0;
   const cadre = place(el("div", "grille"), 0, 10.4, 80, H * N + 2.6); $("ecran").appendChild(cadre);
@@ -197,9 +216,13 @@ async function ecranSport(mien) {
   if (!encore(mien)) return;
   attente.remove();
   const n = Date.now() / 1000, futur = r.filter(x => x.a > n || !x.de).sort((a, b) => !!a.general - !!b.general || !a.de - !b.de || !a.dit - !b.dit || a.de - b.de), le = (x, k) => x.de ? 0 : x.jour && Math.round((x.jour - jour(0)) / 86400) === k, jour = k => { const d = new Date(); d.setHours(0, 0, 0, 0); return d / 1000 + k * 86400; };
-  const cats = [{id: "direct", nom: "En direct", f: () => futur.filter(x => x.de && x.de <= n)}, {id: "24h", nom: "24 h à venir", f: () => futur.filter(x => x.de ? x.de < n + 86400 : !x.general && (x.jour ? le(x, 0) || le(x, 1) : x.sport === "combat"))}, {id: "jour", nom: "Aujourd'hui", f: () => futur.filter(x => x.de && x.de < jour(1) || le(x, 0))}, {id: "demain", nom: "Demain", f: () => futur.filter(x => x.de >= jour(1) && x.de < jour(2) || le(x, 1))},
+  /* Partout : le foot, puis les combats, puis le reste ; dans chaque sport, les rediffusions après. */
+  const rang1 = x => x.sport === "foot" ? 0 : x.sport === "combat" ? 1 : 2, range2 = l => l.map((x, i) => [x, i]).sort((a, b) => rang1(a[0]) - rang1(b[0]) || !!a[0].encore - !!b[0].encore || a[1] - b[1]).map(x => x[0]);
+  const cats = [{id: "direct", nom: "En direct", f: () => futur.filter(x => x.de && x.de <= n)}, {id: "24h", nom: "24 h à venir", f: () => futur.filter(x => x.de ? x.de < n + 86400 : !x.general && (x.jour ? le(x, 0) || le(x, 1) : x.sport === "combat"))}, {id: "jour", nom: "Aujourd'hui", f: () => futur.filter(x => x.de && x.de < jour(1) || le(x, 0))}, {id: "demain", nom: "Demain", f: () => futur.filter(x => x.de >= jour(1) && x.de < jour(2) || le(x, 1))}], suite2 = [
     {id: "equipes", nom: "Mes équipes", f: () => futur.filter(x => Sport.suivie(equipes(), x.cotes)), vide: "Ouvre une rencontre, puis choisis « Suivre »."}, {id: "cal", nom: "Calendrier"}, {id: "turquie", nom: "Süper Lig"}, {id: "resultats", nom: "Résultats"}, {id: "table", nom: "Classements"}, {id: "buteurs", nom: "Buteurs"}];
-  MOTS.SPORTS.forEach(s => { const k = futur.filter(x => x.sport === s[0]); if (k.length) cats.push({id: "s:" + s[0], nom: T(s[1]) + "  ·  " + k.length, f: () => k}); });
+  MOTS.SPORTS.map(s => ({s, k: futur.filter(x => x.sport === s[0])})).sort((a, b) => rang1({sport: a.s[0]}) - rang1({sport: b.s[0]}))
+    .forEach(({s, k}) => { if (k.length || rang1({sport: s[0]}) < 2) cats.push({id: "s:" + s[0], nom: T(s[1]) + (k.length ? "  ·  " + k.length : ""), f: () => k}); });
+  cats.push(...suite2);
   let demandee = 0, minuteur = 0, note = null, affichee = null, table = null, competitions = null;
   const liste = new Liste({parent: $("ecran"), x: 0, y: 5, l: 19, h: 46.5, cl: 19, ch: 4, espace: .4, dessine(c, o) { c.className += " texte"; c.appendChild(el("div", "coupe", o.nom)); },
     survol(o) { moi.cat = o.id; clearTimeout(minuteur); if (affichee !== o) minuteur = setTimeout(() => montre(o), 300); }, ok(o) { if (affichee !== o) montre(o, true); else droite1(); }, clic(l) { vise(l); }});
@@ -209,7 +232,7 @@ async function ecranSport(mien) {
     affichee = o; const m = ++demandee, bon = () => m === demandee && encore(mien);
     [note, table, competitions && competitions.e].forEach(e => e && e.remove()); note = table = competitions = null;
     droite.montre([]);
-    if (o.f) { const l = o.f(); if (l.length) droite.montre(l); else note = message(o.vide || (r.length ? "Aucune rencontre trouvée ici." : guideEnCours ? "Le guide se charge. Les rencontres arrivent ensuite." : "Aucune rencontre : le guide est vide ou pas encore chargé."), 21, 6); if (entrer) vise(droite); return; }
+    if (o.f) { const l = range2(o.f()); if (l.length) droite.montre(l); else note = message(o.vide || (r.length ? "Aucune rencontre trouvée ici." : guideEnCours ? "Le guide se charge. Les rencontres arrivent ensuite." : "Aucune rencontre : le guide est vide ou pas encore chargé."), 21, 6); if (entrer) vise(droite); return; }
     note = message("Chargement…", 21, 12);
     if (o.id === "turquie") {
       try {
@@ -255,11 +278,12 @@ async function ecranSport(mien) {
 let videos = garde.lit("videos", []);
 const rangeVideos = () => garde.ecrit("videos", videos);
 const octets = o => o > 1e9 ? (o / 1e9).toFixed(1).replace(".", ",") + " " + T("Go") : Math.round(o / 1e6) + " " + T("Mo");
+const compteSrc = v => S && S.par ? S.par(srcVideo(v)) : S && srcVideo(v) === courante ? S : null;
 async function lance1(v) {                       // démarre vraiment l'écriture
   try {
     let u = v.urls.find(x => /\.ts(\?|$)/.test(x)) || v.urls[0];
-    if (/^(stalker|jellyfin):/.test(u)) { if (!S || v.source !== courante) throw new Error(T("Ouvre d'abord la source de cette vidéo.")); u = await S.resout(u); }
-    if (v.direct && enLecture && enLecture.live && S && S.connexions === 1 && !enLecture.garde && !(enLecture.v && v.chaine === enLecture.v.id && false)) { arrete(); avis("Ton abonnement n'a qu'une connexion : l'enregistrement la prend."); }
+    if (/^(stalker|jellyfin):/.test(u)) { if (!S || v.source !== courante && !compteSrc(v)) throw new Error(T("Ouvre d'abord la source de cette vidéo.")); u = await S.resout(u); }
+    if (v.direct && enLecture && enLecture.live && srcLue() === srcVideo(v) && (compteSrc(v) || {}).connexions === 1 && !enLecture.garde && !(enLecture.v && v.chaine === enLecture.v.id && false)) { arrete(); avis("Ton abonnement n'a qu'une connexion : l'enregistrement la prend."); }
     const fin = v.direct ? "ts" : (u.split("?")[0].match(/\.(\w{2,4})$/) || [0, "mp4"])[1];
     v.etat = "actif"; v.erreur = "";
     v.chemin = Natif.enregistre(v.id, u, v.agent || "", fin, !!v.direct, v.direct ? v.fin : 0, v.chemin || "");
@@ -267,7 +291,7 @@ async function lance1(v) {                       // démarre vraiment l'écritur
   rangeVideos(); if (ecran.nom === "videos" && !enLecture && !dialogue) ecran.maj();
 }
 function prevoit(t, nom, de, a) {
-  const v = prefere(t), n = Date.now() / 1000, x = {id: "e" + Date.now().toString(36), genre: "video", nom, sous: t.nom, image: t.image, direct: true, chaine: v.id, urls: v.urls, agent: v.agent, source: courante, de, fin: a, quand: Date.now(), etat: "prevu", octets: 0, total: 0};
+  const v = prefere(t), n = Date.now() / 1000, x = {id: "e" + Date.now().toString(36), genre: "video", nom, sous: t.nom, image: t.image, direct: true, chaine: v.id, urls: v.urls, agent: v.agent, source: courante, src: srcDe(v.id), de, fin: a, quand: Date.now(), etat: "prevu", octets: 0, total: 0};
   if (!v.urls.some(u => /\.ts(\?|$)|^(stalker|jellyfin):/.test(u)) && /m3u8/.test(v.urls[0])) return null;
   videos.unshift(x); return x;
 }
@@ -278,15 +302,15 @@ function enregistre(t, nom, de, a) {
 }
 function telecharge(t, e, muet) {
   const x = e || t; if (videos.some(v => v.de1 === x.genre + ":" + x.id && v.etat !== "arrete")) return muet || avis("Déjà dans Mes vidéos.");
-  videos.unshift({id: "t" + Date.now().toString(36) + Math.floor(Math.random() * 999), de1: x.genre + ":" + x.id, genre: "video", nom: t.nom, sous: e ? T("S{0}:É{1}", e.saison, e.numero) : t.an || "", image: t.image, urls: x.urls, agent: x.agent, source: courante, quand: Date.now(), etat: "attente", octets: 0, total: 0});
+  videos.unshift({id: "t" + Date.now().toString(36) + Math.floor(Math.random() * 999), de1: x.genre + ":" + x.id, genre: "video", nom: t.nom, sous: e ? T("S{0}:É{1}", e.saison, e.numero) : t.an || "", image: t.image, urls: x.urls, agent: x.agent, source: courante, src: srcDe(x.id), quand: Date.now(), etat: "attente", octets: 0, total: 0});
   rangeVideos(); avis("Ajouté à Mes vidéos"); suitVideos();
 }
 function suitVideos() {
   const n = Date.now() / 1000;
   videos.forEach(v => { if (v.etat === "prevu" && v.de <= n) { if (v.fin > n) lance1(v); else { v.etat = "arrete"; v.erreur = T("EclaTV était fermé à cette heure-là."); rangeVideos(); } } });
   // Un film à la fois, et jamais pendant que l'on regarde avec une seule connexion.
-  const libre = !multi && !(enLecture && !enLecture.video && S && S.connexions === 1) && !videos.some(v => v.etat === "actif" && (!v.direct || S && S.connexions === 1));
-  const suivante = libre && videos.slice().reverse().find(v => v.etat === "attente");
+  const seule = w => (compteSrc(w) || {}).connexions === 1, libre = w => !multi && !(srcLue() === srcVideo(w) && seule(w)) && !videos.some(v => v.etat === "actif" && (!v.direct || srcVideo(v) === srcVideo(w) && seule(w)));
+  const suivante = videos.slice().reverse().find(v => v.etat === "attente" && libre(v));
   if (suivante) lance1(suivante);
 }
 setInterval(suitVideos, 5000);

@@ -15,7 +15,7 @@ from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree
 
 from eclatv.i18n import tr
-from eclatv import i18n, sources
+from eclatv import i18n, mix, sources
 from eclatv.models import Channel, Source, fold
 
 DAY = 86400
@@ -279,30 +279,45 @@ class Guide:
         return total
 
     # --- Lecture (fil de l'interface) ---
-    def use(self, source_id: str) -> None:
-        self.source_id = source_id
-        rows = self.db.execute("SELECT epg, name FROM channels WHERE source=?", (source_id,)).fetchall()
-        self.names = {name: epg for epg, name in rows if name}
-        self.ids = {epg for epg, _ in rows}
+    def use(self, source_id: str, others=()) -> None:
+        """« others » : sources mélangées. Leurs identifiants commencent par « source~ »."""
+        self.source_id, self.others, self.names, self.ids = source_id, tuple(others), {}, set()
+        for source in (source_id, *self.others):
+            head = "" if source == source_id else source + mix.SEP
+            for epg, name in self.db.execute("SELECT epg, name FROM channels WHERE source=?", (source,)):
+                self.ids.add(head + epg)
+                if name:
+                    self.names[head + name] = head + epg
+
+    others: tuple = ()
 
     def ident(self, channel: Channel) -> str:
+        other = mix.of(channel.id) if self.others else ""
+        head = other + mix.SEP if other else ""
         own = channel.epg_id.lower()
-        return own if own and own in self.ids else self.names.get(fold(channel.source_name or channel.name), own)
+        return head + own if own and head + own in self.ids else self.names.get(head + fold(channel.source_name or channel.name), own and head + own)
 
     def on_air(self, moment: float) -> dict[str, Programme]:
-        rows = self.db.execute(
-            "SELECT epg, start, stop, title, text FROM programmes "
-            "WHERE source=? AND start>? AND start<=? AND stop>? ORDER BY start",
-            (self.source_id, moment - DAY, moment, moment))
-        return {r[0]: Programme(*r[1:]) for r in rows}
+        found = {}
+        for source in (self.source_id, *self.others):
+            head = "" if source == self.source_id else source + mix.SEP
+            rows = self.db.execute(
+                "SELECT epg, start, stop, title, text FROM programmes "
+                "WHERE source=? AND start>? AND start<=? AND stop>? ORDER BY start",
+                (source, moment - DAY, moment, moment))
+            found.update((head + r[0], Programme(*r[1:])) for r in rows)
+        return found
 
     def between(self, ident: str, start: float, stop: float) -> list[Programme]:
         if not ident:
             return []
+        source = self.source_id
+        if self.others and ident.partition(mix.SEP)[0] in self.others:
+            source, _, ident = ident.partition(mix.SEP)
         rows = self.db.execute(
             "SELECT start, stop, title, text FROM programmes "
             "WHERE source=? AND epg=? AND start<? AND start>? AND stop>? ORDER BY start",
-            (self.source_id, ident, stop, start - DAY, start))
+            (source, ident, stop, start - DAY, start))
         return [Programme(*r) for r in rows]
 
     def forget(self, source_id: str) -> None:

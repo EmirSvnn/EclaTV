@@ -12,7 +12,7 @@ const ICONES = {
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
 const DEFAUTS = {passIntro: "auto", passFin: "bouton", rythme: 1, rappel: 2, propre: false, sautUn: 10, sautDeux: 30, langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
-  saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
+  saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, melange: false, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
 const R = Object.assign({}, DEFAUTS, garde.lit("reglages", {}));
 if (!garde.lit("graphite", false)) { if (R.ambiance === "eclat") { R.ambiance = "graphite"; garde.ecrit("reglages", R); } garde.ecrit("graphite", true); }      // devient l'ambiance d'origine, une seule fois
 let sources = garde.lit("sources", []), courante = garde.lit("courante", ""), S = null, panne = "";
@@ -20,8 +20,8 @@ let profils = garde.lit("profils", [{id: "", nom: "Principal", enfant: false}]),
 let favoris = {}, reprises = {}, masques = {};
 const cleTitre = t => t.genre + ":" + t.id;
 const place0 = nom => nom + ":" + courante + (profil.id ? ":" + profil.id : "");
-const range = {favoris() { garde.ecrit(place0("favoris"), favoris); }, reprises() { garde.ecrit(place0("reprises"), reprises); }, masques() { garde.ecrit(place0("masques"), masques); }};
-function charge() { favoris = garde.lit(place0("favoris"), {}); reprises = garde.lit(place0("reprises"), {}); masques = garde.lit(place0("masques"), {}); affiches1 = garde.lit(place0("affiches"), {}); ordres = garde.lit(place0("ordre"), {}); nouveaux = {}; Object.keys(garde.lit(place0("episodes"), {})).forEach(k => { const n = garde.lit(place0("episodes"), {})[k].neuf; if (n) nouveaux[k] = n; }); }
+const range = {favoris() { ecritPartout("favoris", favoris); }, reprises() { ecritPartout("reprises", reprises); }, masques() { ecritPartout("masques", masques); }};
+function charge() { favoris = litPartout("favoris"); reprises = litPartout("reprises"); masques = litPartout("masques"); affiches1 = litPartout("affiches"); ordres = garde.lit(place0("ordre"), {}); nouveaux = {}; Object.keys(garde.lit(place0("episodes"), {})).forEach(k => { const n = garde.lit(place0("episodes"), {})[k].neuf; if (n) nouveaux[k] = n; }); }
 
 function habille() {
   const a = MOTS.AMBIANCES[R.ambiance] || MOTS.AMBIANCES.graphite, s = document.documentElement.style;
@@ -73,7 +73,7 @@ function faitMenu() {
     bouge(t) { const i = this.i + (t === "gauche" ? -1 : t === "droite" ? 1 : 0); if (i === this.i) return false; if (this.objets[i]) { this.i = i; this.suit(); } return true; },
     suit() { this.cases.forEach((c, i) => { c.classList.toggle("choisi", i === this.i && zone === this); c.classList.toggle("ici", i === this.actuel); }); },
     redessine() {
-      this.objets = ENTREES.concat(sources.length > 1 ? [["source", (sources.find(s => s.id === courante) || sources[0]).nom]] : [], profils.length > 1 ? [["profil", profil.nom]] : []);
+      this.objets = ENTREES.concat(sources.length > 1 ? [["source", actives().length > 1 ? T("{0} sources actives", actives().length) : (sources.find(s => s.id === courante) || sources[0]).nom]] : [], profils.length > 1 ? [["profil", profil.nom]] : []);
       $("onglets").textContent = $("boutons").textContent = "";
       this.cases = this.objets.map((o, i) => {
         const outil = OUTILS.indexOf(o[0]) >= 0, c = el("div", "onglet" + (outil ? " outil" : ""));
@@ -116,45 +116,25 @@ function attendSource() {
   message(panne || "Connexion à ta source…", 0, 5);
   if (panne) vise(boutons($("ecran"), 0, 12, [["Réessayer", () => ouvre(courante)], ["Voir mes sources", () => va("reglages")]]));
 }
-async function ouvre(id, neuf) {
-  const s = sources.find(x => x.id === id) || sources[0];
-  S = null; panne = ""; oublie();
-  if (!s) return va("accueil");
-  courante = s.id; garde.ecrit("courante", courante);
-  charge();
-  if (neuf) await memo.oublie("lot " + s.id + " ");
-  const connu = await memo.lit("compte " + s.id).catch(() => null);
-  if (courante !== s.id) return;
-  // Déjà venu : on montre tout de suite ce qu'on connaît, et le serveur confirme l'abonnement pendant ce temps.
-  if (!neuf && connu && s.genre === "xtream" && connu.pour === s.url + s.identifiant) { S = suitListes(Object.assign(new Xtream(s), connu.infos), s.id); va(R.depart); majGuide(false); apresOuverture(); S.ouvre().then(() => gardeCompte(s, S), e => { if (courante === s.id && e.refus && S) { S = null; panne = e.message; oublie(); if (enLecture) arrete(); va(ecran.nom || R.depart); } }); return; }
-  va(R.depart);
-  try {
-    const x = await source(s);
-    if (courante !== s.id) return;
-    S = suitListes(x, s.id); gardeCompte(s, x);
-  } catch (e) { if (courante !== s.id) return; panne = e.message; }
-  if (ecran.nom !== "reglages" && ecran.nom !== "videos" && !enLecture) va(ecran.nom);
-  if (S) { majGuide(false); apresOuverture(); }
-}
 function gardeCompte(s, x) { if (s.genre === "xtream") memo.ecrit("compte " + s.id, {pour: s.url + s.identifiant, infos: {statut: x.statut, fin: x.fin, connexions: x.connexions, fuseau: x.fuseau, formats: x.formats}}); }
 /* La source a envoyé une liste plus récente : elle servira au prochain écran ouvert. */
-function suitListes(x, id) { x.neuve = genre => { if (S !== x) return; delete visibles["g:" + genre]; delete visibles["t:" + genre]; if (genre === "tv") { delete visibles.lignes; rencontres = null; } else delete rayons[genre]; }; x.memoire = id; return x; }
+function suitListes(x, id) { x.neuve = genre => { if (S !== x && !(S && S.contient && S.contient(x))) return; if (S.perime) S.perime(genre); delete visibles["g:" + genre]; delete visibles["t:" + genre]; if (genre === "tv") { delete visibles.lignes; rencontres = null; } else delete rayons[genre]; }; x.memoire = id; return x; }
 /* Tout ce qui dépend de la source ou du profil est recalculé. */
 let visibles = {}, air = {};
 const memoire = {};
 function oublie() { nomsChoisis = null; visibles = {}; air = {}; Object.keys(memoire).forEach(k => delete memoire[k]); guides.clear(); rayons = {}; rencontres = null; }
 
 /* --- Ce que le profil peut voir --- */
-const verrous = () => garde.lit("verrous:" + courante, {});
+const verrous = () => litPartout("verrous");
 function interdit(genre, g) {
   if (masques[genre + ":" + g.id]) return true;
-  const adulte = ADULTE.test(sansAccent(g.nom)), v = verrous()[genre + ":" + g.id], ferme = v === undefined ? adulte : v;
+  const adulte = ADULTE.test(sansAccent(g.nom)), l = verrous(), v = l[genre + ":" + g.id], ferme = (v === undefined ? adulte : v) || (g.aussi || []).some(i => l[genre + ":" + i]);
   return adulte && R.adulte || ferme && !!codeParental && !ouvert;
 }
 const nomsGroupes = {}, laMarque = t => t.marque = t.marque || marques(t.brut || t.nom, nomsGroupes[t.genre + t.groupe] || (S && S.s.genre === "m3u" ? t.groupe : ""));
 function groupes(genre) {
   const k = "g:" + genre;
-  return visibles[k] = visibles[k] || S.groupes(genre).then(g => { g.forEach(x => { nomsGroupes[genre + x.id] = x.nom; }); const l = arrange(g.filter(x => !interdit(genre, x)).map(x => Object.assign({}, x, {nom: nommeCat(genre, x), reel: x.nom})), ordres[genre], x => x.id); l.tous = l.length === g.length; return l; }, e => { delete visibles[k]; throw e; });
+  return visibles[k] = visibles[k] || S.groupes(genre).then(g => { g.forEach(x => { nomsGroupes[genre + x.id] = x.nom; (x.aussi || []).forEach(i => { nomsGroupes[genre + i] = x.nom; }); }); const l = arrange(g.filter(x => !interdit(genre, x)).map(x => Object.assign({}, x, {nom: nommeCat(genre, x), reel: x.nom})), ordres[genre], x => x.id); l.tous = l.length === g.length; return l; }, e => { delete visibles[k]; throw e; });
 }
 async function tout(genre) {
   const k = "t:" + genre;
@@ -175,7 +155,7 @@ async function lignesTV() {
     return {liste: l, par: m};
   })().catch(e => { delete visibles.lignes; throw e; });
 }
-const range1 = async l => { l = R.regroupe ? await regroupe(l) : l.map(c => Object.assign({versions: [c]}, c)); await parLots(l, nommeChaine); return l; };
+const range1 = async l => { l = R.regroupe ? await regroupe(l) : l.map(c => Object.assign({versions: [c]}, c)); l = await reunitLignes(l); await parLots(l, nommeChaine); return l; };
 const ordonne = l => R.ordre === "nom" ? l.slice().sort((a, b) => a.nom.localeCompare(b.nom)) : R.ordre === "numero" ? l.slice().sort((a, b) => (a.numero || 1e6) - (b.numero || 1e6)) : l;
 
 /* --- Boîtes --- */
@@ -239,8 +219,15 @@ async function nouvelle(s) {
   const nomme = s.nom || (s.genre === "jellyfin" ? "Jellyfin" : s.genre === "m3u" ? T("Liste M3U") : s.url.split("//")[1].split("/")[0]);
   d.ferme(); if (!s.nom) s.nom = ((await saisie("Nom de cette source, par exemple Maison", nomme)) || "").trim() || nomme;
   s.id = Date.now().toString(36);
-  sources.push(s); garde.ecrit("sources", sources);
-  courante = s.id; garde.ecrit("courante", courante); S = suitListes(x, s.id); gardeCompte(s, x); panne = ""; oublie(); charge();
+  sources.push(s); gardeCompte(s, x);
+  if (R.melange && S && actives().length < 2) {  // elle complète celle qui est ouverte
+    s.active = true; garde.ecrit("sources", sources);
+    if (!S.ajoute) S = new Melange(S); S.ajoute(s.id, suitListes(x, s.id)); oublie(); charge(); menu.redessine();
+    avis("Source ajoutée en complément.");
+  } else {
+    actives().forEach(a => { delete a.active; }); s.active = true; garde.ecrit("sources", sources); tourOuvre++;
+    courante = s.id; garde.ecrit("courante", courante); S = suitListes(x, s.id); panne = ""; oublie(); charge();
+  }
   va(s.genre === "jellyfin" ? "film" : "tv");
   majGuide(false); apresOuverture();
 }
@@ -248,7 +235,9 @@ function supprime(s) {
   sources = sources.filter(x => x !== s); garde.ecrit("sources", sources);
   Object.keys(localStorage).filter(k => k.indexOf(":" + s.id) > 0).forEach(k => localStorage.removeItem(k));
   Natif.oublieGuide(s.id); memo.oublie("lot " + s.id + " "); memo.oublie("compte " + s.id);
-  if (s.id === courante) { S = null; courante = ""; panne = ""; oublie(); if (sources.length) return ouvre(sources[0].id); favoris = {}; reprises = {}; }
+  if (sources.length && !actives().length) { sources[0].active = true; garde.ecrit("sources", sources); }
+  if (s.id === courante) { S = null; courante = ""; panne = ""; oublie(); if (sources.length) return ouvre(actives()[0].id); favoris = {}; reprises = {}; }
+  else if (s.active) ouvre(courante, false, {reste: true});
   va("reglages");
 }
 

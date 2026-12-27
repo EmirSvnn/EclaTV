@@ -103,6 +103,7 @@ const Sport = (() => {
       x.a = Math.max(...x.emissions.filter(e => e.de <= x.de + 5400).map(e => e.a));
       const redites = x.emissions.map(e => ENCORE.test(plie(e.titre + "\n" + e.texte.slice(0, 200))));
       const avant = ev.some(y => y !== x && y.sport === x.sport && x.de - y.de > 0 && x.de - y.de < 108000 && x.de >= y.a - 600 && (x.paire.length ? memes(x.paire, y.paire) : !y.paire.length && memeNom(x.mots, y.mots)));
+      const c1 = x.sport === "foot" && sorte(plie(x.competition)); if (c1) x.sport = c1;          // « South Africa – England », mais « Test Cricket »
       x.encore = redites.every(Boolean) || avant;
       const pris = new Set(); x.chaines = [];
       x.emissions.forEach((e, i) => siennes[e.epg].forEach(c => { if (!pris.has(c.id)) { pris.add(c.id); x.chaines.push({c, e, direct: !redites[i] && DIRECT.test(plie(e.titre + "\n" + e.texte.slice(0, 200)))}); } }));

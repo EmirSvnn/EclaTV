@@ -11,6 +11,14 @@ from eclatv.update import numbers
 # La plus récente en premier. Une version se rajoute en haut, avec ses phrases dans « langues ».
 def news() -> dict:
     return {
+        "1.0.4": (
+            (tr("Plusieurs sources"),
+             tr("Ajoute-en autant que tu veux et choisis celle que tu regardes : point vert, elle est active ; point rouge, elle est désactivée.")),
+            (tr("Mélanger deux sources"),
+             tr("Dans Réglages › Sources. La principale passe d'abord, l'autre la complète et la remplace si une chaîne ne répond pas.")),
+            (tr("Sport mieux rangé"),
+             tr("En direct, 24 heures et demain en premier. Dedans : le foot, puis la boxe et le MMA, puis les autres sports.")),
+        ),
         "1.0.3": (
             (tr("Plus rapide"),
              tr("Le démarrage et les grosses listes figent beaucoup moins l'écran.")),

@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from eclatv.i18n import tr
-from eclatv import sources
+from eclatv import mix, sources
 
 WAITING, SCHEDULED, ACTIVE, PAUSED, DONE, FAILED = (
     "attente", "prevu", "actif", "pause", "fini", "echec")
@@ -175,6 +175,7 @@ class Transfers:
         return item
 
     def find(self, ref: str) -> Item | None:
+        ref = mix.real(ref)
         return next((i for i in self.items if i.ref == ref and i.state != FAILED), None)
 
     def get(self, ident: str) -> Item | None:

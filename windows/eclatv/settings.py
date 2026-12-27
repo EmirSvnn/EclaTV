@@ -143,6 +143,8 @@ class Settings(QDialog):
 
         page = self._page(tabs, tr("Sources"))
         self._account(page)
+        self._check(page, "mix_sources", tr("Mélanger deux sources"),
+                    tr("Pour deux sources qui se complètent. La principale passe d'abord ; l'autre ajoute ce qui manque et sert de secours."))
 
         page = self._page(tabs, tr("Apparence"))
         self._choice(page, "language", tr("Langue de l'application"),
