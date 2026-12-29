@@ -12,7 +12,7 @@ const ICONES = {
   reglages: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const ENTREES = [["accueil", "Accueil"], ["tv", "TV"], ["guide", "Guide"], ["film", "Films"], ["serie", "Séries"], ["sport", "Sport"], ["videos", "Mes vidéos"], ["cherche", "Rechercher"], ["reglages", "Réglages"]];
 const DEFAUTS = {passIntro: "auto", passFin: "bouton", rythme: 1, rappel: 2, propre: false, sautUn: 10, sautDeux: 30, langue: "auto", ambiance: "graphite", depart: "accueil", lecteur: "integre", sonDecode: "auto", qualite: "demander", regroupe: true, ordre: "source", numeros: false, adulte: false, pause: true, voyant: "utile",
-  saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, melange: false, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
+  saut: 30, intro: 85, compte: 8, enchaine: true, vuA: 92, spoil: false, cacheVus: false, voix: 0, anim: true, alerte: true, majAuto: true, petit: true, melange: false, notes: true, pastilles: true, langues: true, maj: "jour", secours: "auto", decalage: 0, scores: false, souslangue: "", soustaille: 2.6, sousfond: false, competition: "FL1"};
 const R = Object.assign({}, DEFAUTS, garde.lit("reglages", {}));
 if (!garde.lit("graphite", false)) { if (R.ambiance === "eclat") { R.ambiance = "graphite"; garde.ecrit("reglages", R); } garde.ecrit("graphite", true); }      // devient l'ambiance d'origine, une seule fois
 let sources = garde.lit("sources", []), courante = garde.lit("courante", ""), S = null, panne = "";
@@ -96,7 +96,7 @@ function va(nom) {
   fond("");
   $("ecran").textContent = ""; $("ecran").className = ["accueil", "film", "serie", "cherche"].indexOf(nom) >= 0 ? "large" : ""; $("menu").hidden = false;
   if (!ecran || ecran.nom !== nom) entree($("ecran"), 0);
-  ecran = {nom};
+  ecran = {nom}; if (petit) placePetit();
   menu.i = menu.actuel = Math.max(0, ENTREES.findIndex(e => e[0] === nom));
   menu.redessine();
   vise(menu);
@@ -268,6 +268,7 @@ function quiRegarde() {
 }
 const COULEURS = ["#6fe0b7", "#7db4ff", "#ffb86b", "#ff8fa3", "#c79bff", "#ffe066"];
 function entre(p) {
+  fermePetit();
   profil = p; ouvert = false; $("menu").hidden = false; ecran = null;
   oublie(); charge();
   if (S) return va(R.depart);
@@ -300,6 +301,7 @@ function touche(t, tenu) {
   if (/^(k\d+|rouge|vert|jaune|bleu|guide)$/.test(t)) return;
   if (multi) return toucheMulti(t);
   if (enLecture) return toucheLecteur(t);
+  if (petit && (t === "retour" || t === "stop")) return fermePetit();
   if (t === "retour") return retour();
   if (t === "ok") { if (zone.ok && zone.objet !== undefined) zone.ok(zone.objet); return; }
   if (t === "long" || t === "menu") { if (zone.objet === undefined) return; if (zone.long) zone.long(zone.objet); else if (zone.ok && t === "long") zone.ok(zone.objet); return; }

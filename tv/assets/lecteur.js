@@ -2,6 +2,7 @@
 /* Lecture : direct, pause du direct, replay, films, sous-titres et voyant. */
 let enLecture = null, minuteurBas = 0, veille = 0, dormir = 0;
 function regarde(t, rangs) {
+  if (petit && petit.t.id === t.id) { petit.rangs = rangs || petit.rangs; return agrandit(); }
   const v = siennes(t);
   if (v.length > 1 && R.qualite === "demander") return choix(t.nom, v.map(x => [qualite(x.nom).nom + (v.filter(y => qualite(y.nom).nom === qualite(x.nom).nom).length > 1 ? "  ·  " + x.nom : ""), () => direct(t, x, rangs)]));
   direct(t, prefere(t), rangs);
@@ -25,6 +26,7 @@ function joueReplay(t, v, p, de) {
   lance({live: false, replay: {t, v, p}, base: base1, t, v, urls: S.replay(v, debut, p.a - R.decalage * 60), agent: v.agent || "", nom: p.nom, sous: t.nom, place: base1, duree: p.a - p.de, pistes: l ? l.pistes : [], vusEssais: l ? l.vusEssais : 0});
 }
 function lance(l) {
+  fermePetit();
   if (R.lecteur === "vlc" && !l.melange && !/^(stalker|jellyfin):/.test(l.urls[0])) {
     if (Natif.vlc(l.urls[l.urls.length - 1], l.nom, l.place)) return;
     avis("VLC n'est pas installé sur la télé : lecteur intégré utilisé.");
@@ -144,7 +146,7 @@ setInterval(() => {
   const l = enLecture;
   if (l && l.sous1) { const t = instant(l) - l.sous1.decal, x = l.sous1.lignes.find(y => y.de <= t && y.a > t), s = $("soustitre"), v = x ? x.nom : ""; if (s.textContent !== v) s.textContent = v; }
   if (l && l.garde && l.bas) avancement();
-  if (l && dormir && Date.now() > dormir) { dormir = 0; arrete(); }
+  if (dormir && Date.now() > dormir) { dormir = 0; if (petit) fermePetit(); else if (l) arrete(); }
 }, 200);
 const LANGUES1 = [["fr", "Français"], ["en", "Anglais"], ["tr", "Turc"], ["ar", "Arabe"], ["es", "Espagnol"], ["de", "Allemand"], ["it", "Italien"], ["pt-pt,pt-br", "Portugais"]];
 async function chercheSous(langue) {
@@ -343,7 +345,7 @@ function toucheLecteur(t) {
   if (t === "pause" || t === "lire" && l.etat === "pause" || t === "arreter" && l.etat === "lecture") return bascule();
   if (t === "long" && l.live && !l.garde) return revientChaine();
   if (t === "menu") return menuPlus();
-  if (t === "retour") { if (l.bas && l.etat === "lecture") { l.bas = false; return dessineLecteur(); } return arrete(); }
+  if (t === "retour") { if (l.bas && l.etat === "lecture") { l.bas = false; return dessineLecteur(); } return peutReduire(l) ? reduit() : arrete(); }
   const glisse = !l.live || !!l.garde;
   if (!l.bas) {
     if (t === "ok" && !$("passe").hidden) return passeIntro();
@@ -368,7 +370,7 @@ function toucheLecteur(t) {
 }
 function evenementLecteur(nom, d) {
   const l = enLecture;
-  if (!l) return;
+  if (!l) return petit ? petitRecu(nom, d) : undefined;
   if (nom === "ouverture") { l.tour = d.tour; return; }
   if (d.tour === l.tour && nom === "pistes") { l.pistes = d.pistes; choisitVoulue(l); return; }
   if (d.tour === l.tour && (nom === "sansimage" || nom === "sansson")) { avis(T(nom === "sansimage" ? "Ta télé ne sait pas afficher cette image ({0}). Essaie une autre qualité, ou VLC." : "Aucun son lisible dans cette vidéo ({0}). Essaie une autre langue, ou VLC.", d.format)); return; }

@@ -300,17 +300,21 @@ class OldPlayer implements Player, SurfaceHolder.Callback, View.OnLayoutChangeLi
     }
 
     /** Taille de l'image selon le format choisi. */
-    private void arrange() {
+    @Override
+    public void arrange() {
         app.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                int w = root.getWidth(), h = root.getHeight(), vw = width, vh = height;
+                float[] frame = app.frame;
+                int w = Math.round(root.getWidth() * frame[2]), h = Math.round(root.getHeight() * frame[3]), vw = width, vh = height;
+                String shape = frame[2] < 1 ? "adapte" : OldPlayer.this.shape;
                 if (w == 0 || vw == 0 || vh == 0) return;
                 float scale = shape.equals("rempli") ? Math.max((float) w / vw, (float) h / vh) : Math.min((float) w / vw, (float) h / vh);
                 int nw = shape.equals("etire") ? w : Math.round(vw * scale), nh = shape.equals("etire") ? h : Math.round(vh * scale);
                 FrameLayout.LayoutParams now = (FrameLayout.LayoutParams) video.getLayoutParams();
-                if (now.width == nw && now.height == nh) return;
-                video.setLayoutParams(new FrameLayout.LayoutParams(nw, nh, Gravity.CENTER));
+                FrameLayout.LayoutParams next = app.placed(root, nw, nh);
+                if (now.width == nw && now.height == nh && now.gravity == next.gravity && now.leftMargin == next.leftMargin && now.topMargin == next.topMargin) return;
+                video.setLayoutParams(next);
             }
         });
     }

@@ -128,7 +128,7 @@ def test_channel_order_reaches_the_other_device(tmp_path):
 
 def test_news_once_after_an_update(window):
     from eclatv import VERSION, news
-    assert not news.since(VERSION) and list(news.since("1.0.0")) == ["1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1"] and list(news.since(""))
+    assert not news.since(VERSION) and list(news.since("1.0.0")) == ["1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1"] and list(news.since(""))
     window.show()
     window._show_news()
     boxes = lambda: [d for d in window.findChildren(news.News) if d.isVisible()]

@@ -1,4 +1,8 @@
-Version 1.0.7, la même sur la télé et sur le PC.
+Version 1.0.8, la même sur la télé et sur le PC.
+
+- **La chaîne en petit** : Retour pendant une chaîne la laisse continuer à droite de la liste. OK dessus la remet en grand, Retour encore la ferme. Se coupe dans Réglages › Lecture (télé)
+
+Arrivé avec la 1.0.7 :
 
 - **Connexions permises** : si ta source annonce moins de connexions qu'elle n'en accepte vraiment, choisis le bon nombre dans le menu de la source. Utile pour Composer et le multi-écran (télé et PC)
 - **Composer** propose « Essayer quand même » quand il semble manquer une connexion (télé et PC)

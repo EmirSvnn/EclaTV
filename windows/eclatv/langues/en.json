@@ -1358,5 +1358,7 @@
 "Connexions permises": "Allowed connections",
 "Essayer quand même": "Try anyway",
 "Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Si tu sais qu'il en accepte plus, essaie quand même.": "This needs {0} connections at once and your subscription allows {1}. If you know it accepts more, try anyway.",
-"Lancer": "Play"
+"Lancer": "Play",
+"La chaîne en petit pendant que tu cherches arrive sur la télé. Sur PC, elle y était déjà.": "The small channel picture while you browse comes to TV. It was already there on PC.",
+"Petites améliorations": "Small improvements"
 }

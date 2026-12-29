@@ -1,6 +1,9 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.8", [
+    ["La chaîne en petit", "Quitte une chaîne avec Retour : elle continue à droite de la liste. OK dessus la remet en grand, Retour encore la ferme."],
+  ]],
   ["1.0.7", [
     ["Connexions permises", "Choisis le nombre de connexions que ta source accepte vraiment, si elle annonce moins. Utile pour Composer et le multi-écran."],
   ]],

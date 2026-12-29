@@ -48,6 +48,17 @@ public class MainActivity extends Activity {
     private volatile byte[] backup;                    // fichier reçu du téléphone, en attente du mot de passe
     private int spoken = -1;
     private boolean longPress, okDown;
+    volatile float[] frame = {0, 0, 1, 1};             // place de l'image à l'écran : toute la télé, ou un petit cadre
+
+    /** Une image de cette taille, au milieu du cadre. */
+    FrameLayout.LayoutParams placed(View root, int w, int h) {
+        float[] f = frame;
+        if (f[2] >= 1) return new FrameLayout.LayoutParams(w, h, android.view.Gravity.CENTER);
+        FrameLayout.LayoutParams found = new FrameLayout.LayoutParams(w, h, android.view.Gravity.TOP | android.view.Gravity.LEFT);
+        found.leftMargin = Math.round(root.getWidth() * f[0] + (root.getWidth() * f[2] - w) / 2);
+        found.topMargin = Math.round(root.getHeight() * f[1] + (root.getHeight() * f[3] - h) / 2);
+        return found;
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -432,6 +443,16 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void image(String mode) { player.shape(mode); }
+
+        /** Place de l'image, en parts de l'écran. « 0, 0, 1, 1 » : en grand. */
+        @JavascriptInterface
+        public void cadre(double x, double y, double w, double h) {
+            frame = new float[]{(float) x, (float) y, (float) w, (float) h};
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { player.arrange(); }
+            });
+        }
 
         @JavascriptInterface
         public String version() {

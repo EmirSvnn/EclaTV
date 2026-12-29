@@ -39,6 +39,7 @@ function joueAvec(o, genre, code, de) {
   setTimeout(() => { if (enLecture === l && l.veut && l.etat === "lecture") { l.veut = null; avis("Le lecteur ne trouve pas cette piste. Essaie une autre version."); } }, 15000);
 }
 async function cherchePistes(t, e, episodes) {
+  fermePetit();
   const film = t.genre === "film", vu = reprises[(e || t).genre + ":" + (e || t).id], de = vu && !vu.vu ? vu.place : 0;
   const d = boite(80, 46), nom = t.nom + (e ? "  ·  " + T("S{0}:É{1}", e.saison, e.numero) : ""), trouves = []; let muets = 0, fini = false, bouge1 = false;
   const encore1 = () => dialogue === d;

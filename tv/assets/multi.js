@@ -10,7 +10,7 @@ const legere = t => {
 const placeMulti = () => !S ? 4 : (S.par ? [courante].concat(Array.from(S.autres.keys())) : [courante]).reduce((n, id) => { const c = S.par ? S.par(id) : S; return n + (c && c.connexions ? Math.max(0, c.connexions - videos.filter(v => v.etat === "actif" && srcVideo(v) === id).length) : 4); }, 0);
 const complete = (t, sauf) => { const v = legere(t), c = compteDe(v), oui = !!(c && c.connexions) && prises(srcDe(v.id), sauf) >= c.connexions; if (oui) avis(sources.length > 1 ? T("{0} permet {1} chaînes en même temps.", nomSource(srcDe(v.id)), c.connexions) : T("Ton abonnement permet {0} chaînes en même temps.", c.connexions)); return oui; };
 function ouvreMulti(t, rangs) {
-  if (S && placeMulti() < 2) return avis(S.connexions < 2 ? "Ton abonnement ne permet qu'une chaîne à la fois." : "Un enregistrement ou un téléchargement utilise déjà ton abonnement.");
+  fermePetit(); if (S && placeMulti() < 2) return avis(S.connexions < 2 ? "Ton abonnement ne permet qu'une chaîne à la fois." : "Un enregistrement ou un téléchargement utilise déjà ton abonnement.");
   if (enLecture) arrete();
   multi = {cases: [], i: 0, avant: zone, tour: 0};
   document.body.classList.add("video"); const e = el("div"); e.id = "multi"; document.body.appendChild(e);

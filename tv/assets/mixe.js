@@ -8,7 +8,7 @@ if (sources.length && !actives().length) { (sources.find(s => s.id === courante)
 function srcDe(id) { id = String(id); const i = id.indexOf("~"); return i > 0 && sources.some(s => s.id === id.slice(0, i)) ? id.slice(0, i) : courante; }
 const nu = id => { id = String(id); const i = id.indexOf("~"); return i > 0 && sources.some(s => s.id === id.slice(0, i)) ? id.slice(i + 1) : id; };
 const compteDe = x => S && S.par ? S.par(srcDe(x.id)) : S;
-const srcLue = () => enLecture && !enLecture.video ? srcDe((enLecture.live || enLecture.replay ? enLecture.v : enLecture.e || enLecture.t).id) : "";
+const srcLue = () => { const l = enLecture || petit; return l && !l.video ? srcDe((l.live || l.replay ? l.v : l.e || l.t).id) : ""; };
 const srcVideo = v => v.src || v.source;
 /* Connexions déjà prises chez une source : ce qui se lit, s'enregistre ou se télécharge. */
 const prises = (src, sauf) => (multi ? multi.cases.filter(c => c !== sauf && c.v && srcDe(c.v.id) === src).length : 0) + (srcLue() === src ? 1 : 0) + videos.filter(v => v.etat === "actif" && srcVideo(v) === src).length;
@@ -110,11 +110,12 @@ function rafraichitTout() { visibles = {}; rayons = {}; rencontres = null; guide
 function perdue(s, e) {                          // une source active ne répond plus
   pannes[s.id] = e.message;
   if (s.id !== courante) { if (S && S.retire) { S.retire(s.id); rafraichitTout(); } return; }
-  const autre = actives().find(x => !pannes[x.id]); S = null; oublie(); if (enLecture) arrete();
+  const autre = actives().find(x => !pannes[x.id]); S = null; oublie(); fermePetit(); if (enLecture) arrete();
   if (autre) { ouvre(autre.id, false, {garde: true, reste: ecran && ecran.nom === "reglages"}); avis(T("{0} ne répond pas. Tes autres sources restent ouvertes.", s.nom)); return; }
   panne = e.message; if (ecran) va(ecran.nom || R.depart);
 }
 async function ouvre(id, neuf, o) {
+  fermePetit();
   o = o || {}; const tour = ++tourOuvre, bon = () => tour === tourOuvre, aller = n => { if (!o.reste) va(n); };
   if (!o.garde) Object.keys(pannes).forEach(k => delete pannes[k]);
   const l = actives(), s = l.find(x => x.id === id) || l.find(x => x.genre !== "jellyfin") || l[0] || sources[0];

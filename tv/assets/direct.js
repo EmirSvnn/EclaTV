@@ -283,6 +283,7 @@ async function lance1(v) {                       // démarre vraiment l'écritur
   try {
     let u = v.urls.find(x => /\.ts(\?|$)/.test(x)) || v.urls[0];
     if (/^(stalker|jellyfin):/.test(u)) { if (!S || v.source !== courante && !compteSrc(v)) throw new Error(T("Ouvre d'abord la source de cette vidéo.")); u = await S.resout(u); }
+    if (v.direct && petit && srcLue() === srcVideo(v) && (compteSrc(v) || {}).connexions === 1) { fermePetit(); avis("Ton abonnement n'a qu'une connexion : l'enregistrement la prend."); }
     if (v.direct && enLecture && enLecture.live && srcLue() === srcVideo(v) && (compteSrc(v) || {}).connexions === 1 && !enLecture.garde && !(enLecture.v && v.chaine === enLecture.v.id && false)) { arrete(); avis("Ton abonnement n'a qu'une connexion : l'enregistrement la prend."); }
     const fin = v.direct ? "ts" : (u.split("?")[0].match(/\.(\w{2,4})$/) || [0, "mp4"])[1];
     v.etat = "actif"; v.erreur = "";

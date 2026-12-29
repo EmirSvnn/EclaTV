@@ -26,7 +26,7 @@ async function guetteRappels() {
 }
 setInterval(guetteRappels, 10000);
 /* Rend l'écran avant d'ouvrir autre chose. */
-function quitteTout() { if (multi) fermeMulti(); if (enLecture) arrete(); }
+function quitteTout() { if (multi) fermeMulti(); fermePetit(); if (enLecture) arrete(); }
 
 /* --- À chaque diffusion --- */
 const regles = () => garde.lit(place0("regles"), []);

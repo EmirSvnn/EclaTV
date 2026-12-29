@@ -7,6 +7,9 @@ interface Player {
     /** L'image d'un film, avec le son ou les sous-titres d'autres versions : [{url, agent, son, texte, ms}]. Faux : ce lecteur ne sait pas. */
     boolean blend(String url, String agent, long start, org.json.JSONArray others);
 
+    /** Remet l'image à sa place, en grand ou dans le cadre de MainActivity.frame. */
+    void arrange();
+
     void stop();
 
     /** Attend que le flux soit vraiment fermé : beaucoup d'abonnements n'acceptent qu'une connexion. */
