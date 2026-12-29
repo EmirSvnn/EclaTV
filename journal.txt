@@ -1,0 +1,24 @@
+m1.mkv 78948640
+m2.mkv 78948634
+m3.mkv 78066993
+m4.mp4 78063618
+x1.mp4 14717955
+OK    source nommee 
+direct en 1.9 s
+OK    direct 
+OK    retour : en petit 
+["tv","petite","polygon(evenodd, -9999px -9999px, 9999px -9999px, 9999px 999"]
+OK    une seule connexion 
+OK    toujours en lecture 
+OK    en grand 
+OK    retour ferme 
+OK    tout est coupe 
+apres en 1.5 s
+OK    apres 
+OK    autre chaine en grand 
+OK    film en grand 
+ancien lecteur en 18.2 s
+OK    ancien lecteur 
+OK    ancien en petit 
+plantages : 0
+RATES []
