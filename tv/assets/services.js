@@ -17,14 +17,19 @@ const memo = {
   async ecrit(k, v) { const b = await this.ouvre(); if (b) try { b.transaction("r", "readwrite").objectStore("r").put(v, k); } catch (e) { /* mémoire pleine */ } },
   /* Une longue liste est coupée en morceaux : relue d'un bloc, elle figerait la télé. Le numéro « v » dit s'ils vont ensemble. */
   async ecritListe(k, tete, l) {
-    const v = Date.now(), P = 3000, n = Math.ceil(l.length / P);
+    const v = Date.now(), P = 500, n = Math.ceil(l.length / P);
     for (let i = 0; i < n; i++) { await this.ecrit(k + " #" + i, {v, l: l.slice(i * P, (i + 1) * P)}); await new Promise(r => setTimeout(r, 30)); }
     return this.ecrit(k, Object.assign({v, n}, tete));
   },
   async litListe(k) {
     const m = await this.lit(k); if (!m || m.l) return m;
-    const p = await Promise.all(Array.from({length: m.n}, (_, i) => this.lit(k + " #" + i)));
-    return p.every(x => x && x.v === m.v) ? {quand: m.quand, pour: m.pour, l: [].concat(...p.map(x => x.l))} : null;
+    const l = []; let fin = performance.now() + 12;
+    for (let i = 0; i < m.n; i++) {              // morceau par morceau : la télécommande passe entre deux
+      const x = await this.lit(k + " #" + i); if (!x || x.v !== m.v) return null;
+      for (const t of x.l) l.push(t);
+      if (performance.now() > fin) { await new Promise(r => setTimeout(r)); fin = performance.now() + 12; }
+    }
+    return {quand: m.quand, pour: m.pour, l};
   },
   async oublie(debut) { const b = await this.ouvre(); if (b) b.transaction("r", "readwrite").objectStore("r").delete(IDBKeyRange.bound(debut, debut + "\uffff")); },
   async vide() { const b = await this.ouvre(); if (b) b.transaction("r", "readwrite").objectStore("r").clear(); },

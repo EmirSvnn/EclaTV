@@ -1,6 +1,10 @@
 "use strict";
 /* « Nouveautés » : montrées une seule fois, après chaque mise à jour. La plus récente en premier. */
 const NOUVEAUTES = [
+  ["1.0.9", [
+    ["Ouverture plus rapide", "L'accueil s'affiche tout de suite et la télécommande répond pendant que le reste se prépare. Tes chaînes ne se rechargent plus à chaque ouverture : une fois par jour suffit."],
+    ["Guide toujours lisible", "Le guide s'affiche même pendant sa mise à jour, et demande à ta source ce qui passe quand une chaîne n'a rien."],
+  ]],
   ["1.0.8", [
     ["La chaîne en petit", "Quitte une chaîne avec Retour : elle continue à droite de la liste. OK dessus la remet en grand, Retour encore la ferme."],
   ]],

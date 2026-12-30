@@ -1,9 +1,7 @@
 package tv.eclatv;
 
-import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 import android.database.sqlite.SQLiteStatement;
 import android.net.Uri;
 import android.util.Xml;
@@ -15,6 +13,7 @@ import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.BufferedInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -29,29 +28,107 @@ import java.util.TimeZone;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
-/** Le guide des programmes, gardé dans une base sur la télé. */
-class Guide extends SQLiteOpenHelper {
+/**
+ * Le guide des programmes, gardé sur la télé : un fichier par source.
+ * Le nouveau guide se prépare dans un fichier à part, puis prend la place de l'ancien : l'écran n'attend jamais.
+ */
+class Guide {
     private static final long PAST = 4 * 86400, FUTURE = 4 * 86400;
     private final MainActivity app;
+    private final File folder, old;
+    private final Map<String, Copy> copies = new HashMap<String, Copy>();
     private Thread update;
 
     Guide(MainActivity app) {
-        super(app, "guide.db", null, 1);
         this.app = app;
-        setWriteAheadLoggingEnabled(true);          // on lit l'ancien guide pendant que le nouveau s'écrit
+        folder = new File(app.getFilesDir(), "guides");
+        folder.mkdirs();
+        old = app.getDatabasePath("guide.db");      // jusqu'à la 1.0.8 : un seul fichier pour tout
+        File[] left = folder.listFiles();
+        if (left != null) for (File f : left) if (f.getName().contains(".neuf")) f.delete();       // coupé en route
     }
 
-    @Override
-    public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE chaines(source TEXT, id TEXT, epg TEXT, nom TEXT)");
-        db.execSQL("CREATE TABLE emissions(source TEXT, epg TEXT, debut INTEGER, fin INTEGER, titre TEXT, texte TEXT)");
-        db.execSQL("CREATE INDEX par_chaine ON emissions(source, epg, debut)");
-        db.execSQL("CREATE INDEX par_heure ON emissions(source, debut)");
-        db.execSQL("CREATE INDEX par_id ON chaines(source, id)");
+    /** Un guide terminé, qu'on ne fait plus que lire. Chaque sorte de question a son accès : une longue recherche ne retient pas l'écran. */
+    private static class Copy {
+        final File file;
+        private final Map<String, SQLiteDatabase> doors = new HashMap<String, SQLiteDatabase>();
+        private int readers;
+        private boolean finished;
+
+        Copy(File file) { this.file = file; }
+
+        synchronized SQLiteDatabase enter(String what) {
+            SQLiteDatabase db = doors.get(what);
+            if (db == null) doors.put(what, db = SQLiteDatabase.openDatabase(file.getPath(), null, SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS));
+            readers++;
+            return db;
+        }
+
+        synchronized void leave() {
+            readers--;
+            if (finished && readers == 0) close();
+        }
+
+        /** Remplacé : il s'efface quand la dernière lecture est finie. */
+        synchronized void finish() {
+            finished = true;
+            if (readers == 0) close();
+        }
+
+        private void close() {
+            for (SQLiteDatabase db : doors.values()) db.close();
+            doors.clear();
+            SQLiteDatabase.deleteDatabase(file);
+        }
     }
 
-    @Override
-    public void onUpgrade(SQLiteDatabase db, int from, int to) { }
+    private static String stem(String source) { return source.replaceAll("[^A-Za-z0-9_-]", "_") + "."; }
+
+    /** Le guide d'une source, déjà ouvert à la lecture ; null s'il n'y en a pas. Finir par leave(). */
+    private SQLiteDatabase enter(String source, String what, Copy[] taken) {
+        synchronized (copies) {
+            Copy copy = copies.get(source);
+            if (copy == null) {
+                File best = null;
+                File[] all = folder.listFiles();
+                if (all != null) for (File f : all)
+                    if (f.getName().startsWith(stem(source)) && f.getName().endsWith(".db") && (best == null || f.getName().compareTo(best.getName()) > 0)) best = f;
+                if (all != null && best != null) for (File f : all)
+                    if (f != best && f.getName().startsWith(stem(source)) && f.getName().endsWith(".db")) SQLiteDatabase.deleteDatabase(f);
+                if (best == null && old.exists()) best = old;
+                if (best == null) return null;
+                if (best == old) {                                             // partagé entre les sources : une seule ouverture
+                    copy = copies.get("");
+                    if (copy == null) copies.put("", copy = new Copy(old));
+                } else copies.put(source, copy = new Copy(best));
+            }
+            taken[0] = copy;
+            return copy.enter(what);
+        }
+    }
+
+    private void replace(String source, File fresh) throws IOException {
+        Copy before;
+        synchronized (copies) {
+            File last = new File(folder, stem(source) + System.currentTimeMillis() + ".db");
+            if (!fresh.renameTo(last)) throw new IOException();
+            before = copies.put(source, new Copy(last));
+        }
+        if (before != null) before.finish();
+        else {                                                                 // celui d'une autre ouverture de l'appli, jamais lu cette fois
+            File[] all = folder.listFiles();
+            synchronized (copies) {
+                if (all != null) for (File f : all)
+                    if (f.getName().startsWith(stem(source)) && f.getName().endsWith(".db") && !f.equals(copies.get(source).file)) SQLiteDatabase.deleteDatabase(f);
+            }
+        }
+        if (old.exists() && System.currentTimeMillis() - old.lastModified() > 5 * 86400000L) {      // ses émissions sont toutes passées
+            Copy gone;
+            synchronized (copies) { gone = copies.remove(""); }
+            if (gone != null) gone.finish();
+            else SQLiteDatabase.deleteDatabase(old);
+        }
+    }
 
     // --- Mise à jour ---
     /** « channels » : [[numéro, identifiant du guide, nom, groupe]…]. « own » et « backup » : adresses de guides XMLTV. */
@@ -89,12 +166,15 @@ class Guide extends SQLiteOpenHelper {
             add(names, Names.fold(c.getString(2)), c.getString(0));
             add(simples, Names.simple(c.getString(2)), c.getString(0));
         }
-        SQLiteDatabase db = getWritableDatabase();
+        File fresh = new File(folder, stem(source) + "neuf");
+        SQLiteDatabase.deleteDatabase(fresh);
+        SQLiteDatabase db = SQLiteDatabase.openDatabase(fresh.getPath(), null, SQLiteDatabase.CREATE_IF_NECESSARY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
         IOException problem = null;
-        db.beginTransactionNonExclusive();
+        boolean done = false;
+        db.beginTransaction();
         try {
-            db.delete("emissions", "source=?", new String[]{source});
-            db.delete("chaines", "source=?", new String[]{source});
+            db.execSQL("CREATE TABLE chaines(source TEXT, id TEXT, epg TEXT, nom TEXT)");
+            db.execSQL("CREATE TABLE emissions(source TEXT, epg TEXT, debut INTEGER, fin INTEGER, titre TEXT, texte TEXT)");
             SQLiteStatement insert = db.compileStatement("INSERT INTO emissions VALUES(?,?,?,?,?,?)");
             Set<String> filled = new HashSet<String>();                       // identifiants qui ont des émissions
             Map<String, String> byName = new HashMap<String, String>();       // nom → identifiant
@@ -145,10 +225,20 @@ class Guide extends SQLiteOpenHelper {
                 channel.bindString(4, Names.fold(c.getString(2) + " " + c.getString(3)));
                 channel.executeInsert();
             }
+            db.execSQL("CREATE INDEX par_chaine ON emissions(source, epg, debut)");
+            db.execSQL("CREATE INDEX par_heure ON emissions(source, debut)");
+            db.execSQL("CREATE INDEX par_id ON chaines(source, id)");
             db.setTransactionSuccessful();
+            done = true;
             return total;
         } finally {
-            db.endTransaction();
+            try {
+                db.endTransaction();
+            } finally {
+                db.close();
+            }
+            if (done) replace(source, fresh);
+            else SQLiteDatabase.deleteDatabase(fresh);
         }
     }
 
@@ -246,8 +336,18 @@ class Guide extends SQLiteOpenHelper {
     // --- Questions de l'interface ---
     String ask(Uri url) throws JSONException {
         String what = url.getLastPathSegment(), source = url.getQueryParameter("s");
+        Copy[] taken = new Copy[1];
+        SQLiteDatabase db = enter(source, what, taken);
+        if (db == null) return what.equals("cherche") ? "{\"lignes\":[],\"chaines\":{}}" : "{}";
+        try {
+            return answer(db, what, source, url);
+        } finally {
+            taken[0].leave();
+        }
+    }
+
+    private static String answer(SQLiteDatabase db, String what, String source, Uri url) throws JSONException {
         long from = number(url, "a"), to = number(url, "b");
-        SQLiteDatabase db = getReadableDatabase();
         if (what.equals("maintenant")) {                // chaque chaîne : [début, fin, titre]
             JSONObject found = new JSONObject();
             Cursor c = db.rawQuery("SELECT c.id, e.debut, e.fin, e.titre FROM emissions e JOIN chaines c ON c.source=e.source AND c.epg=e.epg "
@@ -324,8 +424,23 @@ class Guide extends SQLiteOpenHelper {
     }
 
     void forget(String source) {
-        SQLiteDatabase db = getWritableDatabase();
-        db.delete("emissions", "source=?", new String[]{source});
-        db.delete("chaines", "source=?", new String[]{source});
+        Copy gone;
+        synchronized (copies) {
+            gone = copies.remove(source);
+            File[] all = folder.listFiles();
+            if (all != null) for (File f : all)
+                if (f.getName().startsWith(stem(source)) && f.getName().endsWith(".db") && (gone == null || !f.equals(gone.file))) SQLiteDatabase.deleteDatabase(f);
+        }
+        if (gone != null) gone.finish();
+        if (!old.exists()) return;
+        Copy[] taken = new Copy[1];
+        SQLiteDatabase db = enter(source, "oublie", taken);
+        if (db == null) return;
+        try {
+            db.delete("emissions", "source=?", new String[]{source});
+            db.delete("chaines", "source=?", new String[]{source});
+        } finally {
+            taken[0].leave();
+        }
     }
 }

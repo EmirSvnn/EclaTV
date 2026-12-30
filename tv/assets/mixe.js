@@ -103,7 +103,17 @@ function ecritPartout(nom, o) {
 }
 
 /* --- Ouvrir --- */
-const compteVite = async s => { const c = s.genre === "xtream" ? await memo.lit("compte " + s.id).catch(() => null) : null; return c && c.pour === s.url + s.identifiant ? Object.assign(new Xtream(s), c.infos) : null; };
+/* Ce qu'on sait déjà d'une source : ses listes gardées s'ouvrent sans attendre le serveur. */
+const compteVite = async s => {
+  if (s.genre !== "xtream" && s.genre !== "m3u") return null;
+  const c = await memo.lit("compte " + s.id).catch(() => null);
+  if (c && c.pour === s.url + s.identifiant) {
+    if (s.genre === "xtream") return Object.assign(new Xtream(s), c.infos);
+    const p = new URL(s.url); return Object.assign(new Xtream({url: p.origin, identifiant: p.searchParams.get("username"), secret: p.searchParams.get("password")}), c.infos);
+  }
+  const m = s.genre === "m3u" && await memo.lit("lot " + s.id + " m3u tete").catch(() => null);
+  return m && m.pour === s.url ? Object.assign(new M3U(s), {guides: m.guides, quand: m.quand}) : null;
+};
 let tourOuvre = 0;
 /* Remet l'écran à jour sans rien interrompre. */
 function rafraichitTout() { visibles = {}; rayons = {}; rencontres = null; guides.clear(); delete memoire.accueil; if (ecran && ecran.nom && ecran.nom !== "reglages" && ecran.nom !== "videos" && !enLecture && !dialogue && !multi) va(ecran.nom); }
@@ -128,8 +138,8 @@ async function ouvre(id, neuf, o) {
   // Déjà venu : on montre tout de suite ce qu'on connaît, et le serveur confirme l'abonnement pendant ce temps.
   const vite = neuf ? null : await compteVite(s), prets = neuf ? [] : await Promise.all(autres.map(compteVite)); if (!bon()) return;
   const pose1 = x => { S = suitListes(x, s.id); if (!autres.length) return; const m = new Melange(x); autres.forEach((a, i) => { if (prets[i]) m.ajoute(a.id, suitListes(prets[i], a.id)); }); S = m; };
-  const verifie = (y, x) => x.ouvre().then(() => gardeCompte(y, x), e => { if (bon() && e.refus && S) perdue(y, e); });
-  if (vite) { pose1(vite); aller(R.depart); majGuide(false); apresOuverture(); verifie(s, vite); }
+  const verifie = (y, x) => x instanceof M3U ? Date.now() - x.quand > JOUR && enFond(() => { const n = new M3U(y); n.memoire = y.id; return n.ouvre().then(() => { x.tout = n.tout; x.guides = n.guides; ["tv", "film", "serie"].forEach(g => x.neuve && x.neuve(g)); }); }) : x.ouvre().then(() => gardeCompte(y, x), e => { if (bon() && e.refus && S) perdue(y, e); });
+  if (vite) { pose1(vite); aller(R.depart); setTimeout(() => bon() && rafraichitAir(), 1200); libre(12000).then(() => bon() && majGuide(false)); apresOuverture(); setTimeout(() => bon() && verifie(s, vite), 1500); }
   else {
     aller(R.depart);
     try { const x = await source(s); if (!bon()) return; pose1(x); gardeCompte(s, x); }

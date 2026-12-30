@@ -10,6 +10,12 @@ async function parLots(l, fait) {
   let fin = performance.now() + 10;
   for (let i = 0; i < l.length; i++) { fait(l[i], i); if (i % 100 === 99 && performance.now() > fin) { await new Promise(r => setTimeout(r)); fin = performance.now() + 10; } }
 }
+/* Le travail de fond attend que la télécommande se repose, et qu'aucune vidéo ne vienne de s'ouvrir. */
+let derniereTouche = Date.now();
+const libre = ms => new Promise(r => { const voit = () => Date.now() - derniereTouche >= ms ? r() : setTimeout(voit, 400); voit(); });
+let fileFond = Promise.resolve();
+const enFond = fait => fileFond = fileFond.then(() => libre(typeof enLecture !== "undefined" && enLecture ? 120000 : 20000)).then(fait).catch(() => {});
+const JOUR = 864e5;
 const cleNom = n => sansAccent(n).replace(/[^a-z0-9]+/g, " ").trim();
 const nombre = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const QUALITES = [["4K", /\b(4k|uhd|2160p)\b/i, 3], ["FHD", /\b(fhd|full ?hd|1080[pi])\b/i, 2], ["HD", /\b(hd|720p)\b/i, 1], ["SD", /\b(sd|480p|576[pi])\b/i, 0]];
@@ -57,6 +63,39 @@ async function demande(url, h, b) {
   }
   return t.slice(3);
 }
+/* Une très longue liste est lue à côté, puis donnée par petits morceaux : l'écran ne se fige pas. */
+let ouvrier = null, suiviOuvrier = new Map(), numeroOuvrier = 0;
+function faitOuvrier() {
+  const code = `onmessage = async e => {
+    const d = e.data; if (d.suite) return self["s" + d.id] && self["s" + d.id]();
+    try {
+      const t = await (await fetch(d.u)).text(), n = t.indexOf("\\n"), tete = n < 0 ? t : t.slice(0, n);
+      if (tete !== "OK") return postMessage({id: d.id, refus: true});
+      const l = JSON.parse(t.slice(3)); if (!Array.isArray(l)) return postMessage({id: d.id, refus: true});
+      for (let i = 0; i < l.length; i += 300) { const p = new Promise(r => { self["s" + d.id] = r; }); postMessage({id: d.id, l: l.slice(i, i + 300)}); await p; }
+      postMessage({id: d.id, fin: true});
+    } catch (x) { postMessage({id: d.id, refus: true}); }
+  };`;
+  const o = new Worker(URL.createObjectURL(new Blob([code], {type: "text/javascript"})));
+  o.onmessage = e => { const s = suiviOuvrier.get(e.data.id); if (s) s(e.data); };
+  o.onerror = () => { ouvrier = false; suiviOuvrier.forEach(s => s({refus: true})); };
+  return o;
+}
+/* Faux : l'ouvrier n'a pas pu, il faut demander comme d'habitude. */
+function parOuvrier(url, fait) {
+  if (ouvrier === null) try { ouvrier = faitOuvrier(); } catch (e) { ouvrier = false; }
+  if (!ouvrier) return Promise.resolve(false);
+  const id = ++numeroOuvrier;
+  return new Promise(r => {
+    const fini = v => { suiviOuvrier.delete(id); r(v); };
+    suiviOuvrier.set(id, d => {
+      if (d.refus) return fini(false); if (d.fin) return fini(true);
+      try { d.l.forEach(fait); } catch (e) { return fini(false); }
+      setTimeout(() => ouvrier && ouvrier.postMessage({id, suite: true}), 4);
+    });
+    ouvrier.postMessage({id, u: location.origin + "/net?u=" + encodeURIComponent(url)});
+  });
+}
 function adresse(texte) {
   let u = String(texte || "").trim();
   if (!u) throw new Error(T("L'adresse du serveur manque."));
@@ -70,9 +109,12 @@ class Xtream {
   get connexions() { return this.s && this.s.permises || this.annoncees; }
   set connexions(n) { this.annoncees = n; }
   constructor(s) { this.s = s; this.lots = {}; }
-  async api(action, plus) {
+  lien(action, plus) {
     const q = Object.assign({username: this.s.identifiant, password: this.s.secret}, action ? {action} : {}, plus);
-    const t = await demande(this.s.url + "/player_api.php?" + Object.keys(q).map(k => k + "=" + encodeURIComponent(q[k])).join("&"));
+    return this.s.url + "/player_api.php?" + Object.keys(q).map(k => k + "=" + encodeURIComponent(q[k])).join("&");
+  }
+  async api(action, plus) {
+    const t = await demande(this.lien(action, plus));
     try { return JSON.parse(t); } catch (e) { throw new Error(T("Ce serveur ne répond pas comme un serveur Xtream.")); }
   }
   async ouvre() {
@@ -96,7 +138,7 @@ class Xtream {
     const k = "lot " + this.memoire + " " + quoi, pour = this.s.url + this.s.identifiant + this.s.secret, m = await memo.litListe(k).catch(() => null);
     const prend = async () => { const l = await demande1(); this.quand = Date.now(); if (l.length) setTimeout(() => memo.ecritListe(k, {quand: Date.now(), pour}, l), 2500); return l; };
     if (!m || m.pour !== pour || !m.l.length) return prend();
-    if (Date.now() - m.quand > 6 * 36e5) setTimeout(() => prend().then(neuve).catch(() => {}), 6000);
+    if (Date.now() - m.quand > JOUR) enFond(() => prend().then(neuve));      // une fois par jour, quand personne ne touche à rien
     this.quand = Math.min(this.quand || Infinity, m.quand); return m.l;
   }
   groupes(genre) { return this.deja("groupes " + genre, () => this.groupes1(genre), () => { if (this.neuve) this.neuve(genre); }); }
@@ -109,13 +151,17 @@ class Xtream {
     const cle = genre + ":" + groupe;
     if (this.lots[genre + ":null"] && groupe !== null) return this.lots[genre + ":null"].filter(t => t.groupe === groupe);
     if (this.lots[cle]) return this.lots[cle];
-    if (groupe === null) return this.lots[cle] = await this.deja(genre, () => this.contenu1(genre, null), l => { this.lots[cle] = l; if (this.neuve) this.neuve(genre); });
-    return this.lots[cle] = await this.contenu1(genre, groupe);
+    const c = this.cours = this.cours || {}; if (c[cle]) return c[cle];      // demandée deux fois en même temps : une seule réponse sert aux deux
+    c[cle] = (groupe === null ? this.deja(genre, () => this.contenu1(genre, null), l => { this.lots[cle] = l; if (this.neuve) this.neuve(genre); }) : this.contenu1(genre, groupe)).then(l => { delete c[cle]; return this.lots[cle] = l; }, e => { delete c[cle]; throw e; });
+    return c[cle];
   }
   async contenu1(genre, groupe) {
-    const r = await this.api({tv: "get_live_streams", film: "get_vod_streams", serie: "get_series"}[genre], groupe === null ? {} : {category_id: groupe});
+    const action = {tv: "get_live_streams", film: "get_vod_streams", serie: "get_series"}[genre], lit1 = this["lit_" + genre].bind(this);
+    let l = []; const prend1 = x => { if (x && (x.stream_id || x.series_id)) l.push(lit1(x)); };
+    if (groupe === null && await parOuvrier(this.lien(action), prend1)) return l;
+    const r = await this.api(action, groupe === null ? {} : {category_id: groupe}); l = [];
     if (!Array.isArray(r)) throw new Error(T("Le serveur n'a pas envoyé cette liste."));
-    const l = []; await parLots(r, x => { if (x && (x.stream_id || x.series_id)) l.push(this["lit_" + genre](x)); }); return l;
+    await parLots(r, prend1); return l;
   }
   lit_tv(x) {
     const id = String(x.stream_id), ts = this.chemin("live", id, "ts"), hls = this.chemin("live", id, "m3u8");
@@ -175,17 +221,30 @@ class M3U {
     if (texte.slice(0, 500).indexOf("#EXT") < 0) throw new Error(T("Ce lien ne donne pas une liste M3U."));
     const g = texte.slice(0, 2000).match(/(?:url-tvg|x-tvg-url)="([^"]+)"/i);
     this.guides = g ? g[1].split(",").map(x => x.trim()).filter(x => /^https?:/i.test(x)).slice(0, 4) : [];
-    this.tout = lisM3U(texte);
+    this.tout = await lisM3U(texte); this.quand = Date.now(); setTimeout(() => this.retient(), 2500);
     if (!this.tout.tv.length && !this.tout.film.length && !this.tout.serie.length) throw new Error(T("Cette liste est vide."));
   }
-  async groupes(genre) { return Array.from(new Set(this.tout[genre].map(t => t.groupe))).map(n => ({id: n, nom: n})); }
-  async contenu(genre, groupe) { return groupe === null ? this.tout[genre] : this.tout[genre].filter(t => t.groupe === groupe); }
+  /* La liste est gardée sur la télé : le démarrage suivant ne la retélécharge pas. */
+  async retient() {
+    if (!this.memoire || !this.tout) return; const k = "lot " + this.memoire + " m3u ";
+    for (const g of ["tv", "film", "serie"]) await memo.ecritListe(k + g, {quand: this.quand, pour: this.s.url}, this.tout[g]);
+    await memo.ecrit(k + "tete", {quand: this.quand, pour: this.s.url, guides: this.guides});
+  }
+  async liste(genre) {
+    if (!this.tout) this.tout = {};
+    if (this.tout[genre]) return this.tout[genre];
+    const m = await memo.litListe("lot " + this.memoire + " m3u " + genre).catch(() => null);
+    if (m && m.pour === this.s.url) return this.tout[genre] = m.l;
+    await (this.enCours = this.enCours || this.ouvre()); return this.tout[genre];
+  }
+  async groupes(genre) { return Array.from(new Set((await this.liste(genre)).map(t => t.groupe))).map(n => ({id: n, nom: n})); }
+  async contenu(genre, groupe) { const l = await this.liste(genre); return groupe === null ? l : l.filter(t => t.groupe === groupe); }
   async details(t) { return {resume: "", acteurs: "", realisateur: "", genres: "", fond: "", image: "", duree: 0, note: 0, episodes: t.episodes || []}; }
   adressesGuide() { return this.guides || []; }
   replay() { return null; }
   async guide() { return []; }
 }
-function lisM3U(texte) {
+async function lisM3U(texte) {
   const r = {tv: [], film: [], serie: []}, series = new Map(), vus = new Map();
   let info = null, agent = "";
   const lignes = texte.split("\n");
@@ -195,7 +254,9 @@ function lisM3U(texte) {
     const n = vus.get(h) || 0; vus.set(h, n + 1);
     return h.toString(36) + (n ? "-" + n : "");
   };
+  let fin = performance.now() + 10, vues = 0;
   for (let l of lignes) {
+    if (++vues % 200 === 0 && performance.now() > fin) { await new Promise(r => setTimeout(r)); fin = performance.now() + 10; }
     l = l.trim();
     if (!l) continue;
     if (l.indexOf("#EXTINF") === 0) {

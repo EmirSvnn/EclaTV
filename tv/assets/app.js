@@ -116,7 +116,7 @@ function attendSource() {
   message(panne || "Connexion à ta source…", 0, 5);
   if (panne) vise(boutons($("ecran"), 0, 12, [["Réessayer", () => ouvre(courante)], ["Voir mes sources", () => va("reglages")]]));
 }
-function gardeCompte(s, x) { if (s.genre === "xtream") memo.ecrit("compte " + s.id, {pour: s.url + s.identifiant, infos: {statut: x.statut, fin: x.fin, connexions: x.annoncees, fuseau: x.fuseau, formats: x.formats}}); }
+function gardeCompte(s, x) { if (x instanceof Xtream) memo.ecrit("compte " + s.id, {pour: s.url + s.identifiant, infos: {statut: x.statut, fin: x.fin, connexions: x.annoncees, fuseau: x.fuseau, formats: x.formats}}); }
 /* La source a envoyé une liste plus récente : elle servira au prochain écran ouvert. */
 function suitListes(x, id) { x.neuve = genre => { if (S !== x && !(S && S.contient && S.contient(x))) return; if (S.perime) S.perime(genre); delete visibles["g:" + genre]; delete visibles["t:" + genre]; if (genre === "tv") { delete visibles.lignes; rencontres = null; } else delete rayons[genre]; }; x.memoire = id; return x; }
 /* Tout ce qui dépend de la source ou du profil est recalculé. */
@@ -284,6 +284,7 @@ function retour() {
   choix("Quitter EclaTV ?", [["Rester", () => {}], ["Changer de profil", quiRegarde], ["Quitter", () => Natif.quitter()]].filter(x => x[1] !== quiRegarde || profils.length > 1));
 }
 function touche(t, tenu) {
+  derniereTouche = Date.now();
   appuiTenu = !!tenu;
   if (apprend) return apprend(t);
   if (/^\d$/.test(t)) { if (!dialogue && !multi) chiffre(t); return; }

@@ -1360,5 +1360,6 @@
 "Il faut {0} connexions en même temps, et ton abonnement en permet {1}. Si tu sais qu'il en accepte plus, essaie quand même.": "Aynı anda {0} bağlantı gerekiyor, aboneliğin {1} bağlantıya izin veriyor. Daha fazlasını kabul ettiğini biliyorsan yine de dene.",
 "Lancer": "Oynat",
 "La chaîne en petit pendant que tu cherches arrive sur la télé. Sur PC, elle y était déjà.": "Gezinirken küçük kanal görüntüsü televizyona geldi. Bilgisayarda zaten vardı.",
-"Petites améliorations": "Küçük iyileştirmeler"
+"Petites améliorations": "Küçük iyileştirmeler",
+"La télé s'ouvre plus vite et ne recharge plus ses chaînes à chaque fois. Sur PC, c'était déjà le cas.": "TV uygulaması daha hızlı açılır ve kanallarını her seferinde yeniden yüklemez. PC'de zaten böyleydi."
 }

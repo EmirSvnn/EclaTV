@@ -43,7 +43,7 @@ async function suiteGuide() {                    // une source après l'autre
   guideEnCours = true;
   Natif.guide(c, JSON.stringify(own), JSON.stringify(secours), JSON.stringify(l.map(x => [nu(x.id), x.epg || "", x.nom, g[x.groupe] || ""])));
 }
-let guideForce = false;
+let guideForce = false; const guideVide = new Set();       // plus rien d'enregistré : on n'attend pas demain pour le reprendre
 function guideRecu(d) {
   guideEnCours = false;
   if (d.total > 0) garde.ecrit("guideQuand:" + d.source, Date.now());
@@ -56,7 +56,7 @@ function guideRecu(d) {
 }
 async function rafraichitAir() {
   const c = courante;
-  try { const a = await questionGuide("maintenant", {a: Math.floor(Date.now() / 1000) - R.decalage * 60}); if (c === courante) { air = a; if (ecran && ecran.rafraichit && !enLecture) ecran.rafraichit(); } } catch (e) { /* pas encore de guide */ }
+  try { const a = await questionGuide("maintenant", {a: Math.floor(Date.now() / 1000) - R.decalage * 60}); if (c === courante) { if (!Object.keys(a).length && !guideEnCours && !guideVide.has(c) && garde.lit("guideQuand:" + c, 0)) { guideVide.add(c); garde.ecrit("guideQuand:" + c, 0); libre(8000).then(() => majGuide(false)); } air = a; if (ecran && ecran.rafraichit && !enLecture) ecran.rafraichit(); } } catch (e) { /* pas encore de guide */ }
 }
 setInterval(() => { if (S && !document.hidden) rafraichitAir(); }, 60000);
 const decale = l => l.map(p => Object.assign({}, p, {de: p.de + R.decalage * 60, a: p.a + R.decalage * 60}));
@@ -115,7 +115,7 @@ async function ecranGuide(mien) {
   const cats = [{id: "favoris", nom: T("Favoris")}, {id: "tout", nom: T("Toutes les chaînes")}].concat(g), cat = CAT_GUIDE[courante] || (mesFavoris("tv").length ? "favoris" : (g[0] || {id: "tout"}).id);
   const l = cat === "favoris" ? mesFavoris("tv") : cat === "tout" ? lignes : lignes.filter(t => dansGroupe(t, cat));
   const LARGE = 65.5, HEURE = 24, H = 4.8, N = 8, demi = x => Math.floor(x / 1800) * 1800;
-  let i = 0, haut = 0, t0 = demi(Date.now() / 1000), moment = Date.now() / 1000, donnees = new Map(), minuteur = 0;
+  let i = 0, haut = 0, t0 = demi(Date.now() / 1000), moment = Date.now() / 1000, donnees = new Map(), minuteur = 0; const demandes = new Set(), nomTitre = x => /^\W*#{2,}/.test(x);
   const cadre = place(el("div", "grille"), 0, 10.4, 80, H * N + 2.6); $("ecran").appendChild(cadre);
   const tete = boutons($("ecran"), 0, 4.8, [[(cats.find(c => c.id === cat) || cats[0]).nom.slice(0, 15) + "  ▾", () => choix("Catégorie", cats.map(c => [c.nom, () => { CAT_GUIDE[courante] = c.id; va("guide"); }]), cats.findIndex(c => c.id === cat))],
     ["Maintenant", () => saut(Date.now() / 1000)], ["Ce soir", () => { const d = new Date(); d.setHours(20, 45, 0, 0); saut(d / 1000); }], ["− 1 jour", () => saut(moment - 86400)], ["+ 1 jour", () => saut(moment + 86400)]], 15.8, 80);
@@ -142,7 +142,7 @@ async function ecranGuide(mien) {
     l.slice(haut, haut + N).forEach((t, k) => {
       const y = 2.6 + k * H, c = place(el("div", "ligneguide" + (haut + k === i ? " choisi" : "")), 0, y, 14, H - .4); c.appendChild(logo(t)); c.appendChild(el("div", "coupe", t.nom)); cadre.appendChild(c);
       const p = de(t).filter(x => x.a > t0 && x.de < fin);
-      if (!p.length) cadre.appendChild(place(el("div", "case vide1" + (haut + k === i ? " choisi" : ""), donnees.has(t.id) ? "Pas de programme" : "…"), 14.5, y, LARGE - .3, H - .4));
+      if (!p.length) cadre.appendChild(place(el("div", "case vide1" + (haut + k === i ? " choisi" : ""), donnees.has(t.id) ? "Pas de programme" : "Chargement…"), 14.5, y, LARGE - .3, H - .4));
       p.forEach(x => {
         const a = Math.max(t0, x.de), b = Math.min(fin, x.a), e = place(el("div", "case prog1" + (haut + k === i && x.de <= moment && x.a > moment ? " choisi" : "") + (x.a < n ? " passe" : x.de <= n ? " direct1" : "")), X(a), y, Math.max(.6, (b - a) / 3600 * HEURE - .3), H - .4);
         e.appendChild(el("div", "coupe", x.nom)); e.appendChild(el("div", "coupe doux petit", heure(x.de) + (prevus.some(v => v.chaine && Math.abs(v.de + 60 - x.de) < 90 && versions(t).some(y => y.id === v.chaine)) ? "  ·  ● " + T("Enr.") : "") + (notes.some(memeEmission(t, x)) ? "  ·  " + T("Rappel") : ""))); e.onclick = () => { i = haut + k; moment = Math.max(x.de, t0) + 1; vise(grille); dessine(); carte(t, x); };
@@ -152,13 +152,23 @@ async function ecranGuide(mien) {
     if (n > t0 && n < fin) cadre.appendChild(place(el("div", "trait"), X(n), 2.4, .15, H * N));
     clearTimeout(minuteur);
     minuteur = setTimeout(async () => {
-      const manque = l.slice(Math.max(0, haut - 2), haut + N + 4).filter(t => !donnees.has(t.id));
-      if (!manque.length) return;
-      const d = donnees, ids = [].concat(...manque.map(t => versions(t).map(v => v.id)));
-      let r = {}; try { r = await questionGuide("chaines", {c: ids.join(","), a: Math.floor(moment - 43200), b: Math.floor(moment + 43200)}); } catch (e) { /* lignes vides */ }
-      if (!encore(mien) || d !== donnees) return;
-      manque.forEach(t => donnees.set(t.id, decale(versions(t).map(v => r[v.id] || []).sort((a, b) => b.length - a.length)[0] || [])));
-      dessine();
+      const d = donnees, ici = l.slice(haut, haut + N), prend = async lot => {
+        const manque = lot.filter(t => !d.has(t.id)); if (!manque.length) return true;
+        const ids = [].concat(...manque.map(t => versions(t).map(v => v.id)));
+        let r = {}; try { r = await questionGuide("chaines", {c: ids.join(","), a: Math.floor(moment - 43200), b: Math.floor(moment + 43200)}); } catch (e) { /* lignes vides */ }
+        if (!encore(mien) || d !== donnees) return false;
+        manque.forEach(t => d.set(t.id, decale(versions(t).map(v => r[v.id] || []).sort((a, b) => b.length - a.length)[0] || [])));
+        dessine(); return true;
+      };
+      if (!await prend(ici)) return;                        // d'abord ce qui se voit, puis les lignes voisines
+      if (!await prend(l.slice(Math.max(0, haut - 2), haut + N + 4))) return;
+      /* Le guide enregistré ne dit rien d'une chaîne : on demande à la source ce qui passe en ce moment. */
+      const n = Date.now() / 1000; if (Math.abs(moment - n) > 3 * 3600) return;
+      for (const t of ici) {
+        if (demandes.has(t.id) || de(t).some(p => p.a > n) || nomTitre(t.nom)) continue; demandes.add(t.id);
+        const p = await programmes(t).catch(() => []); if (!encore(mien) || d !== donnees) return;
+        if (p.length) { d.set(t.id, p); dessine(); }
+      }
     }, 120);
   }
   // Un long défilement dans le temps recharge les programmes autour de la nouvelle heure.

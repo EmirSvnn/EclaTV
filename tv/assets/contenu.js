@@ -173,32 +173,58 @@ async function rangsAccueil() {
   const [tf, ts, rf, rs] = await Promise.all([sur(rayon("film", "tendances")), sur(rayon("serie", "tendances")), sur(rayon("film", "recents")), sur(rayon("serie", "recents"))]);
   return {tf: tf.slice(0, 10), ts: ts.slice(0, 10), rf: rf.slice(0, 60), rs: rs.slice(0, 60)};
 }
-async function accueil(mien) {
-  const attente = message("Chargement…");
-  const sur = p => p.catch(() => []), k = "lot " + courante + " accueil " + profil.id, signe = signeAccueil();
-  let x = memoire.accueil; const garde1 = !x && await memo.lit(k).catch(() => null); if (!encore(mien)) return;
-  const garde2 = x1 => { if (x1.tf.length || x1.rf.length) { memoire.accueil = x1; memo.ecrit(k, {signe, x: x1}); } };
-  if (garde1 && garde1.signe === signe) { x = garde1.x; setTimeout(() => rangsAccueil().then(y => { if (signe === signeAccueil()) garde2(y); }), 1500); }
-  if (!x) { x = await rangsAccueil(); if (!encore(mien)) return; garde2(x); }
-  const {tf, ts, rf, rs} = x;
-  const jour = await sur(lesRencontres()); if (!encore(mien)) return;
-  attente.remove();
-  const maintenant = Date.now() / 1000;
-  const dates = t => reprises[cleTitre(t)].quand;
-  const rangs1 = [{nom: "Reprendre", objets: enCours("film").concat(enCours("serie")).sort((a, b) => dates(b) - dates(a)).slice(0, 30)}, {nom: "Chaînes favorites", objets: mesFavoris("tv")},
-    {nom: "En direct et à venir", objets: jour.filter(x => x.a > maintenant && x.de < maintenant + 43200 && !x.encore).slice(0, 20)}, {nom: "Top 10 des films cette semaine", objets: tf.slice(0, 10), top: true}, {nom: "Top 10 des séries cette semaine", objets: ts.slice(0, 10), top: true},
-    {nom: "Ma liste", objets: mesFavoris("film").concat(mesFavoris("serie"))}, {nom: "Films ajoutés récemment", objets: rf.slice(0, 60)}, {nom: "Séries ajoutées récemment", objets: rs.slice(0, 60)}], ordre1 = rangsPerso("accueil", RANGS_ACCUEIL.map(n => rangs1.find(r => r.nom === n) || {nom: n, objets: []})), rangs = ordre1.filter(r => r.objets.length);
-  if (!rangs.some(r => r.objets.length)) { message("Tes favoris et ce que tu commences à regarder s'afficheront ici.", 0, 5); return vise(boutons($("ecran"), 0, 11, [["Voir les chaînes", () => va("tv")]])); }
-  const z = rangees(rangs, {haut: VITRINE, l: 88, vitrine: faitVitrine(.7, 5.2, 60)});
-  ecran.touche = z.touche;
-  ecran.revient = () => { z.forEach(r => r.redessine()); vise(z.indexOf(ecran.derniereZone) >= 0 ? ecran.derniereZone : z[0]); };
-  vise(z[0]);
-  const place1 = () => { const i = z.findIndex(q => q.nomme === "Ma liste" || q.nomme === "Films ajoutés récemment"); return i < 0 ? z.length : i; };
-  /* « Nouveaux épisodes » et « Pour toi » arrivent après, à la place que tu leur as donnée. */
-  const glisse1 = (nom, objets) => { const k = ordre1.findIndex(r => r.nom === nom); if (k < 0 || !objets.length || !encore(mien)) return; const suivants = ordre1.slice(k + 1).map(r => r.nom), i = z.findIndex(q => suivants.indexOf(q.nomme) >= 0); z.insere({nom, objets}, i < 0 ? z.length : i); };
-  guetteEpisodes().then(l => glisse1("Nouveaux épisodes", l.slice(0, 30))); if (ordre1.some(r => r.nom === "Pour toi")) pourToiMelange().then(l => glisse1("Pour toi", l)).catch(() => {});
-  for (const g of ["film", "serie"]) await themesDuJour(g, 1, 0, r => encore(mien) && z.insere(r, place1()));
+/* Tout l'accueil est gardé, rangées en plus comprises : il s'affiche d'un coup, sans attendre les listes ni le guide. */
+async function completeAccueil(x, bon, arrive) {
+  const sur = p => p.catch(() => []), dit = (nom, l) => { if (l && l.length) arrive(nom, l); }, n = Date.now() / 1000;
+  const y = await rangsAccueil(); if (!bon()) return; dit("Top 10 des films cette semaine", y.tf); dit("Top 10 des séries cette semaine", y.ts); dit("Films ajoutés récemment", y.rf); dit("Séries ajoutées récemment", y.rs);
+  y.ne = (await sur(guetteEpisodes())).slice(0, 30); if (!bon()) return; dit("Nouveaux épisodes", y.ne);
+  y.jour = (await sur(lesRencontres())).filter(t => t.a > n && t.de < n + 2 * 86400 && !t.encore).slice(0, 60); if (!bon()) return; dit("En direct et à venir", y.jour.filter(bientot));
+  y.pour = await sur(pourToiMelange()); if (!bon()) return; dit("Pour toi", y.pour);
+  y.themes = []; for (const g of ["film", "serie"]) { await themesDuJour(g, 1, 0, r => { y.themes.push({nom: r.nom, objets: r.objets.slice(0, 40)}); if (bon()) arrive("", null, r); }); if (!bon()) return; }
+  y.fait = Date.now(); return y;
 }
+const bientot = t => { const n = Date.now() / 1000; return t.a > n && t.de < n + 43200 && !t.encore; };
+async function accueil(mien) {
+  const attente = message("Chargement…"), k = "lot " + courante + " accueil " + profil.id, signe = signeAccueil();
+  let x = memoire.accueil; const garde1 = !x && await memo.lit(k).catch(() => null); if (!encore(mien)) return;
+  if (garde1 && garde1.signe === signe) x = garde1.x;
+  const su = !!x; if (!x) { x = await rangsAccueil(); if (!encore(mien)) return; }
+  attente.remove();
+  const dates = t => reprises[cleTitre(t)].quand, {tf, ts, rf, rs} = x;
+  const rangs1 = [{nom: "Reprendre", objets: enCours("film").concat(enCours("serie")).sort((a, b) => dates(b) - dates(a)).slice(0, 30)}, {nom: "Chaînes favorites", objets: mesFavoris("tv")},
+    {nom: "En direct et à venir", objets: (x.jour || []).filter(bientot).slice(0, 20)}, {nom: "Nouveaux épisodes", objets: x.ne || []}, {nom: "Pour toi", objets: x.pour || []}, {nom: "Top 10 des films cette semaine", objets: tf.slice(0, 10), top: true}, {nom: "Top 10 des séries cette semaine", objets: ts.slice(0, 10), top: true},
+    {nom: "Ma liste", objets: mesFavoris("film").concat(mesFavoris("serie"))}, {nom: "Films ajoutés récemment", objets: rf.slice(0, 60)}, {nom: "Séries ajoutées récemment", objets: rs.slice(0, 60)}], ordre1 = rangsPerso("accueil", RANGS_ACCUEIL.map(n => rangs1.find(r => r.nom === n) || {nom: n, objets: []}));
+  const rangs = ordre1.filter(r => r.objets.length), themes = x.themes || [], la = rangs.findIndex(r => r.nom === "Ma liste" || r.nom === "Films ajoutés récemment");
+  rangs.splice(la < 0 ? rangs.length : la, 0, ...themes);
+  let z = null;
+  if (!rangs.length) { message("Tes favoris et ce que tu commences à regarder s'afficheront ici.", 0, 5); vise(boutons($("ecran"), 0, 11, [["Voir les chaînes", () => va("tv")]])); }
+  else {
+    z = rangees(rangs, {haut: VITRINE, l: 88, vitrine: faitVitrine(.7, 5.2, 60)});
+    ecran.touche = z.touche;
+    ecran.revient = () => { z.forEach(r => r.redessine()); vise(z.indexOf(ecran.derniereZone) >= 0 ? ecran.derniereZone : z[0]); };
+    vise(z[0]);
+  }
+  /* La suite se prépare quand la télécommande se repose. Une rangée absente arrive à sa place ; celles déjà là ne bougent pas sous les doigts. */
+  const place1 = () => { const i = z.findIndex(q => q.nomme === "Ma liste" || q.nomme === "Films ajoutés récemment"); return i < 0 ? z.length : i; };
+  const arrive = (nom, objets, theme) => {
+    if (!z || !encore(mien)) return; if (theme) { if (!themes.length) z.insere(theme, place1()); return; }
+    const r = ordre1.find(q => q.nom === nom), i0 = ordre1.indexOf(r); if (!r || z.some(q => q.nomme === nom)) return;
+    const suivants = ordre1.slice(i0 + 1).map(q => q.nom), i = z.findIndex(q => suivants.indexOf(q.nomme) >= 0); z.insere(Object.assign({}, r, {objets: nom === "En direct et à venir" ? objets.slice(0, 20) : objets}), i < 0 ? z.length : i);
+  };
+  if (x.fait && Date.now() - x.fait < 18e5) {      // tout est frais : seules ces deux rangées dépendent de ce que tu viens de regarder
+    memoire.accueil = x; await libre(1500);
+    for (const [c, nom, fait] of [["ne", "Nouveaux épisodes", guetteEpisodes], ["pour", "Pour toi", pourToiMelange]]) {
+      if ((x[c] || []).length || !encore(mien)) continue;
+      const l = await fait().catch(() => []); if (l && l.length) { x[c] = l; arrive(nom, l); }
+    }
+    return;
+  }
+  if (su) { memoire.accueil = x; await libre(6000); if (completeEnCours === signe + k || signe !== signeAccueil()) return; }
+  const s = S, bon = () => S === s && signe === signeAccueil(); completeEnCours = signe + k;
+  try { const y = await completeAccueil(x, bon, arrive); const plein = y && ["tf", "ts", "rf", "rs", "ne", "jour", "pour", "themes"].some(c => y[c].length);
+    if (plein) { memoire.accueil = y; memo.ecrit(k, {signe, x: y}); if (!z && encore(mien) && !dialogue && !enLecture && (y.jour.some(bientot) || y.pour.length || y.themes.length || y.ne.length)) va("accueil"); } } finally { completeEnCours = ""; }
+}
+let completeEnCours = "";
 const VITRINE = 20.8;                            // où commencent les rangées, sous la vitrine
 
 /* --- Recherche --- */

@@ -11,6 +11,10 @@ from eclatv.update import numbers
 # La plus récente en premier. Une version se rajoute en haut, avec ses phrases dans « langues ».
 def news() -> dict:
     return {
+        "1.0.9": (
+            (tr("Petites améliorations"),
+             tr("La télé s'ouvre plus vite et ne recharge plus ses chaînes à chaque fois. Sur PC, c'était déjà le cas.")),
+        ),
         "1.0.8": (
             (tr("Petites améliorations"),
              tr("La chaîne en petit pendant que tu cherches arrive sur la télé. Sur PC, elle y était déjà.")),

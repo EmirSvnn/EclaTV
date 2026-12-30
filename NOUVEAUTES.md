@@ -1,4 +1,10 @@
-Version 1.0.8, la même sur la télé et sur le PC.
+Version 1.0.9, la même sur la télé et sur le PC.
+
+- **Ouverture plus rapide** : l'accueil s'affiche tout de suite et la télécommande répond pendant que le reste se prépare (télé)
+- **Chaînes gardées** : les listes ne se rechargent plus à chaque ouverture, mais une fois par jour, quand tu ne touches à rien. Pour le faire tout de suite : Réglages › Sources (télé)
+- **Guide toujours lisible** : il s'affiche même pendant sa mise à jour, et demande à ta source ce qui passe quand une chaîne n'a rien (télé)
+
+Arrivé avec la 1.0.8 :
 
 - **La chaîne en petit** : Retour pendant une chaîne la laisse continuer à droite de la liste. OK dessus la remet en grand, Retour encore la ferme. Se coupe dans Réglages › Lecture (télé)
 
